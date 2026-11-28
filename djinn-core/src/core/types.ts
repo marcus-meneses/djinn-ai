@@ -1,0 +1,335 @@
+import type { SubStep } from './substep.js';
+import type { Diagnostics } from './diagnostics.js';
+import type { InteractionDeadline } from './deadline.js';
+import type { LoggerInput } from './logger.js';
+import type { State, StateData } from './state.js';
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+/** Recent completed interaction text, separate from execution/compensation history. */
+export type ConversationMessage = { role: 'user' | 'assistant'; content: string };
+
+export type RoutingDecision =
+  | { type: 'flow'; flow: string }
+  | { type: 'continue' | 'no_match' | 'clarify' };
+
+export interface FlowTransition {
+  flow: string;
+  status: Frame['status'];
+}
+
+export interface RoutingSelectionInput {
+  input: Json;
+  activeFlow: string | null;
+  /** Instructions of the currently waiting step, or null when idle. */
+  stepInstructions: string | null;
+  flows: readonly { id: string; description: string }[];
+  /** Last 2 flow transitions from archive and suspended stacks. */
+  recentFlows: readonly FlowTransition[];
+  /** Immediate previous assistant reply, or null if idle / no prior assistant reply. */
+  previousReply: string | null;
+  /** Preserved bounded conversation messages. */
+  conversation: ConversationMessage[];
+}
+
+export interface AdapterScope {
+  readonly executionId: string;
+  readonly instructions: string;
+  readonly assertActive: () => void;
+  readonly track: <T>(work: Promise<T>) => Promise<T>;
+  readonly logs: Diagnostics;
+  readonly deadline: InteractionDeadline;
+}
+
+export interface RuntimeAdapter<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+> {
+  /** Optional metadata emitted in runtime.initialized diagnostics. */
+  readonly metadata?: Record<string, Json>;
+  /** Optional secret values redacted from normal diagnostics. */
+  readonly secrets?: readonly string[];
+  /** Route an incoming user interaction to a permitted flow or action. */
+  select(context: RoutingSelectionInput): Promise<RoutingDecision>;
+  /** Inject adapter-specific capabilities onto StepContext and lifecycle hook contexts. */
+  createStepExtras(scope: AdapterScope): StepExtras;
+  /** Inject adapter-specific capabilities onto SubStepContext. */
+  createSubStepExtras(scope: AdapterScope): SubStepExtras;
+  /** Normalize an operational error thrown by select() into a safe InteractionProblem. */
+  normalizeSelectionError?(error: unknown): InteractionProblem;
+}
+
+export type RuntimeAdapterFactory<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+> = (deps: { deadline: InteractionDeadline; logs: Diagnostics }) => RuntimeAdapter<StepExtras, SubStepExtras>;
+
+export type StepResult =
+  | { type: 'next'; step: string; result?: Json; output?: Json }
+  | { type: 'wait'; resume: string; result?: Json; output?: Json }
+  | { type: 'complete'; result?: Json; output?: Json };
+
+export type ResumeResult =
+  | { type: 'next'; step: string; output?: Json }
+  | { type: 'wait'; resume?: string; output?: Json }
+  | { type: 'complete'; output?: Json; result?: Json };
+
+export type ClarifyResult =
+  | { type: 'next'; step: string; output?: Json }
+  | { type: 'wait'; resume?: string; output?: Json }
+  | { type: 'complete'; output?: Json; result?: Json };
+
+export type ReselectResult =
+  | { type: 'restart' }
+  | { type: 'next'; step: string; output?: Json }
+  | { type: 'wait'; resume?: string; output?: Json }
+  | { type: 'complete'; output?: Json; result?: Json };
+
+export interface CancelResult {
+  output?: Json;
+}
+
+export interface BaseResumeContext {
+  readonly sessionId: string;
+  readonly flow: string;
+  readonly step: string;
+  readonly interruptedBy: string;
+  readonly interruptions: readonly string[];
+  readonly interruptionOutput: Json;
+  readonly state: State;
+  readonly conversation: ConversationMessage[];
+}
+
+export type ResumeContext<StepExtras extends Record<string, unknown> = Record<string, never>> =
+  BaseResumeContext & StepExtras;
+
+export interface BaseClarifyContext {
+  readonly sessionId: string;
+  readonly flow: string;
+  readonly step: string;
+  readonly input: Json;
+  readonly reason: 'clarification_required' | 'no_match';
+  readonly state: State;
+  readonly conversation: ConversationMessage[];
+}
+
+export type ClarifyContext<StepExtras extends Record<string, unknown> = Record<string, never>> =
+  BaseClarifyContext & StepExtras;
+
+export interface BaseReselectContext {
+  readonly sessionId: string;
+  readonly flow: string;
+  readonly step: string;
+  readonly input: Json;
+  readonly state: State;
+  readonly conversation: ConversationMessage[];
+}
+
+export type ReselectContext<StepExtras extends Record<string, unknown> = Record<string, never>> =
+  BaseReselectContext & StepExtras;
+
+export interface BaseCancelContext {
+  readonly sessionId: string;
+  readonly flow: string;
+  readonly step: string;
+  readonly reason: 'rollback' | 'interrupted' | 'restarted';
+  readonly interruptedBy: string | null;
+  readonly state: State;
+  readonly conversation: ConversationMessage[];
+}
+
+export type CancelContext<StepExtras extends Record<string, unknown> = Record<string, never>> =
+  BaseCancelContext & StepExtras;
+
+export interface BaseSubStepContext<Input extends Json = Json> {
+  readonly sessionId: string;
+  /** The parent execution ID; a substep has no independent execution record. */
+  readonly executionId: string;
+  readonly input: Input;
+  /** Cooperative AbortSignal bound to the active interaction deadline. */
+  readonly signal: AbortSignal;
+}
+
+export type SubStepContext<
+  Input extends Json = Json,
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+> = BaseSubStepContext<Input> & SubStepExtras;
+
+export interface BaseStepContext<SubStepExtras extends Record<string, unknown> = Record<string, never>> {
+  readonly sessionId: string;
+  /** Stable across an explicitly authorized retry; forward to external APIs. */
+  readonly executionId: string;
+  readonly input: Json;
+  readonly state: State;
+  readonly history: readonly ExecutionRecord[];
+  readonly conversation: ConversationMessage[];
+  /** Interrupting flow IDs that ran while this frame was suspended before this step resumed. */
+  readonly interruptedBy: readonly string[];
+  /** Cooperative AbortSignal bound to the active interaction deadline. */
+  readonly signal: AbortSignal;
+  /** Await local work inside this invocation. Its context is never persisted. */
+  runSubStep<Input extends Json, Result extends Json>(
+    step: SubStep<Input, Result, SubStepExtras>,
+    input: Input,
+  ): Promise<Result>;
+}
+
+export type StepContext<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+> = BaseStepContext<SubStepExtras> & StepExtras;
+
+export abstract class Step<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+> {
+  /** Natural-language guidance: purpose, expected input, and response behavior. */
+  abstract readonly instructions: string;
+  abstract onExecute(context: StepContext<StepExtras, SubStepExtras>): StepResult | Promise<StepResult>;
+  abstract onUndo(context: StepContext<StepExtras, SubStepExtras>, result: Json): void | Promise<void>;
+  /** Optional hook invoked immediately when a suspended frame resumes after an interrupting flow finishes. */
+  onResume?(context: ResumeContext<StepExtras>): ResumeResult | void | Promise<ResumeResult | void>;
+  /** Optional hook invoked when a waiting step receives a clarification_required or no_match routing outcome. */
+  onClarify?(context: ClarifyContext<StepExtras>): ClarifyResult | void | Promise<ClarifyResult | void>;
+  /** Optional hook invoked before rollback when the router re-selects the currently active flow midway. */
+  onReselect?(context: ReselectContext<StepExtras>): ReselectResult | void | Promise<ReselectResult | void>;
+  /** Optional hook invoked when an active flow is cancelled, rolled back, or restarted after onUndo completes. */
+  onCancel?(context: CancelContext<StepExtras>): CancelResult | void | Promise<CancelResult | void>;
+}
+
+export interface Flow<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+> {
+  id: string;
+  description: string;
+  initial: string;
+  steps: Record<string, Step<StepExtras, SubStepExtras>>;
+  /** This flow may interrupt the listed target flows using these policies. */
+  interrupts?: Record<string, 'suspend' | 'compensate'>;
+}
+
+export interface ExecutionRecord {
+  id: string;
+  step: string;
+  input: Json;
+  status: 'running' | 'completed' | 'failed' | 'retry';
+  result: Json;
+  transition: StepResult | null;
+  undo: 'pending' | 'running' | 'completed' | 'failed';
+}
+
+export interface Frame {
+  id: string;
+  flow: string;
+  position: string | null;
+  history: ExecutionRecord[];
+  status: 'active' | 'suspended' | 'completed' | 'terminated';
+  /** Optional for compatibility with existing version-1 snapshots. */
+  interruptedBy?: string[];
+}
+
+export interface Session {
+  version: 1;
+  id: string;
+  state: StateData;
+  input: Json;
+  status: 'idle' | 'processing' | 'waiting' | 'completed' | 'failed' | 'compensation_failed' | 'recovery_required';
+  phase: 'selection' | 'execution' | 'compensation' | null;
+  active: Frame | null;
+  suspended: Frame[];
+  archive: Frame[];
+  pending: { flow: string; mode: 'suspend' | 'compensate' } | null;
+  token: { hash: string; expiresAt: number; generation: number } | null;
+  generation: number;
+  output: Json;
+  /** Sanitized error code only. Application exceptions may contain secrets. */
+  error: string | null;
+  /** Optional for compatibility with existing version-1 snapshots. */
+  lastInteraction?: InteractionOutcome;
+  /** Optional for compatibility with existing version-1 snapshots. */
+  conversation?: ConversationMessage[];
+}
+
+/** Lock must span the entire callback and exclude other users of this session.
+ * save must replace a whole snapshot atomically. Neither implies side-effect atomicity.
+ */
+export abstract class SessionStore {
+  abstract exclusive<T>(id: string, operation: () => Promise<T>): Promise<T>;
+  abstract load(id: string): Promise<Session | null>;
+  abstract save(session: Session): Promise<void>;
+}
+
+export interface Interaction {
+  input: Json;
+  token?: string;
+}
+
+export interface Execution<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+> {
+  flow: string | Flow<StepExtras, SubStepExtras>;
+  input?: Json;
+  sessionId?: string;
+}
+
+export interface ExecutionResult {
+  sessionId: string;
+  status: Session['status'];
+  output: Json;
+  result: Json;
+}
+
+export type InteractionProblem = {
+  code: string;
+  message: string;
+  statusCode: number;
+  /** The caller may retry; Djinn never automatically repeats the request. */
+  retryable: boolean;
+  retryAfterMs?: number;
+};
+
+export interface InteractionOutcome {
+  outcome: 'executed' | 'no_match' | 'clarification_required' | 'selection_failed';
+  error: InteractionProblem | null;
+}
+
+export interface InteractionResult extends InteractionOutcome {
+  sessionId: string;
+  status: Session['status'];
+  output: Json;
+  token: string;
+}
+
+export interface DjinnEngineOptions<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+> {
+  flows: readonly Flow<StepExtras, SubStepExtras>[];
+  /** Optional structured diagnostics. Payloads and credentials are always excluded and redacted. */
+  logger?: LoggerInput;
+  store?: SessionStore;
+  tokenTtlMs?: number;
+  /** Optional cooperative budget for waits/HTTP and starting application operations. */
+  interactionTimeoutMs?: number;
+  maxSteps?: number;
+  /** Optional initial state template cloned into each newly created session. */
+  state?: State;
+  /** Recent completed messages retained, default 20; zero disables conversation memory. */
+  conversationLimit?: number;
+}
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export interface LogEntry {
+  timestamp: string;
+  level: LogLevel;
+  event: string;
+  data: Readonly<Record<string, Json>>;
+}
+
+export interface RecoveryOptions {
+  /** Required for uncertain/failed runs; application must reconcile side effects first. */
+  run?: { action: 'retry' } | { action: 'complete'; outcome: StepResult };
+  /** Explicit authorization to retry an uncertain/failed compensation. */
+  retryCompensation?: boolean;
+}

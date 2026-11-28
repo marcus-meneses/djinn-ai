@@ -1,0 +1,33 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+*.tgz
+*.tsbuildinfo
+
+# Runtime session stores
+.djinn/
+.djinn-decision/
+.djinn-lite/
+.sybil/
+
+# Environment & secrets (keep .env.template tracked)
+.env
+.env.*
+!.env.template
+*.pem
+*.key
+
+# Test & coverage output
+coverage/
+playwright-report/
+test-results/
+
+# Caches, logs, temporary files, local examples, and OS/editor files
+examples/
+temporary/
+.cache/
+.npm/
+.gemini/
+*.log
+.DS_Store
+Thumbs.db

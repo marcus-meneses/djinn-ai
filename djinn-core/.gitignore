@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output & packages
+dist/
+*.tgz
+*.tsbuildinfo
+
+# Local runtime state & caches
+.djinn/
+.cache/
+.npm/
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.template
+*.pem
+*.key
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

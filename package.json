@@ -1,0 +1,15 @@
+{
+  "name": "djinn-ai",
+  "private": true,
+  "workspaces": [
+    "djinn-core",
+    "djinn-llm",
+    "djinn-decision"
+  ],
+  "scripts": {
+    "build": "npm run build -w @djinn-ai/core && npm run build -w @djinn-ai/llm && npm run build -w @djinn-ai/decision",
+    "check": "npm run check -w @djinn-ai/core && npm run check -w @djinn-ai/llm && npm run check -w @djinn-ai/decision",
+    "test": "npm run test -w @djinn-ai/core && npm run test -w @djinn-ai/llm && npm run test -w @djinn-ai/decision",
+    "pack:check": "npm run pack:check -w @djinn-ai/core && npm run pack:check -w @djinn-ai/llm && npm run pack:check -w @djinn-ai/decision"
+  }
+}

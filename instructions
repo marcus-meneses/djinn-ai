@@ -1,0 +1,306 @@
+# Sybil — Implementation Brief
+
+> **Note:** This document is the original product brief. See [`AGENTS.md`](AGENTS.md) for the authoritative architectural rules and evolved runtime contracts (such as `SubStep`, `context.model.respond()`, two-stage intent and tool routing, `clarification_required`, and interaction deadlines).
+
+## 1. Overview
+
+Sybil is a TypeScript agent framework for Node.js that lets developers define a catalog of flows and expose them through Express middleware.
+
+A flow is a state machine composed of steps. Each step can execute arbitrary application logic, including ordinary code, database operations, external API calls, MCP tools, or LLM interactions.
+
+Sybil uses an LLM to select the appropriate flow from the flows made available by the developer. The runtime manages flow execution, session state, interruptions, persistence, and continuation across HTTP requests.
+
+**Core principle:** The developer defines what the agent is allowed to do; the model chooses among the available options; Sybil controls execution and state.
+
+## 2. Design goals
+
+- Provide a simple developer-facing API.
+- Allow developers to register multiple possible flows.
+- Let the model choose an appropriate flow based on the user's request and available context.
+- Execute flows until they finish or require another interaction.
+- Persist sessions between HTTP requests.
+- Use rotating, single-use tokens to authorize continuation.
+- Support explicit flow interruption relationships.
+- Give every step a `run()` and an `undo()` operation.
+- Keep the runtime independent of any particular LLM provider, persistence backend, or tool integration.
+
+Avoid building a distributed orchestration platform or an elaborate plugin system before the core runtime works.
+
+## 3. Core abstractions
+
+### Sybil
+
+The runtime coordinates the model, registered flows, session persistence, flow selection, and execution lifecycle.
+
+It exposes Express middleware so application developers do not need to implement an agent execution loop themselves.
+
+Conceptual usage:
+
+```ts
+import { Sybil } from "sybil";
+
+const agent = new Sybil(model, [
+  MakeReservation,
+  CancelReservation,
+  CheckReservation,
+]);
+
+app.use(agent.middleware());
+```
+
+The constructor receives a model and a catalog of possible flows. The exact public API should be finalized during implementation, but the developer-facing interface should remain simple.
+
+### Flow
+
+A flow is a state machine representing a task the agent can perform.
+
+Examples include making a reservation, canceling a reservation, or checking an existing reservation.
+
+Each flow defines its steps, its transition rules, and any explicit relationships that determine whether another flow may interrupt it.
+
+Flow selection and step transitions are separate decisions:
+
+- **Flow selection:** The model chooses an appropriate flow from the registered catalog, subject to runtime constraints.
+- **Step transitions:** The active flow determines which step executes next, using explicit transition rules, conditional logic, or a model decision when necessary.
+
+The model must not be allowed to execute arbitrary code or select unregistered flows.
+
+### Step
+
+A step is a unit of work within a flow. It may perform any operation required by the application.
+
+Every step provides:
+
+- `run()`: Executes the step.
+- `undo()`: Attempts to compensate for the effects of a previously executed step.
+
+The runtime records completed steps and their outcomes so it can determine which compensations may be required.
+
+Undo operations are application-defined compensations, not guaranteed reversal of arbitrary external side effects. The runtime must track compensation progress and handle failures explicitly.
+
+Steps should support receiving the context required for execution, including session state and relevant prior results.
+
+### Session
+
+A session represents the persistent execution context associated with a client interaction sequence.
+
+It should contain enough information to resume execution after an HTTP request ends or the server restarts, including:
+
+- Session identifier and schema version.
+- Application/session state.
+- Active flow and its current position.
+- Execution status.
+- Completed steps and the results needed for continuation or compensation.
+- Pending interruptions and any suspended flow state.
+- Current continuation-token metadata.
+
+Avoid persisting secrets or unnecessary sensitive information in session files.
+
+## 4. Express middleware and interaction lifecycle
+
+Sybil exposes its runtime through Express middleware.
+
+On each request, the middleware should:
+
+1. Read and validate the continuation token.
+2. Resolve the token to its associated session.
+3. Atomically consume the token so it cannot authorize a second request.
+4. Load the persisted session.
+5. Interpret the incoming user input and determine whether to continue the active flow, select a new flow, or handle an interruption.
+6. Execute the flow until it finishes, reaches a point requiring further interaction, or encounters an error.
+7. Persist the updated session state.
+8. Issue a fresh continuation token if the session can continue.
+9. Return the result and, when appropriate, the new token to the client.
+
+The application developer should not have to manually drive an execution loop.
+
+The exact HTTP request and response shape remains an implementation decision. It must be documented and consistently implemented.
+
+## 5. Rotating continuation tokens
+
+Every interaction uses a new, single-use continuation token.
+
+For example:
+
+- The first response provides token A.
+- The next request presents token A.
+- Sybil validates and consumes token A.
+- The response provides token B.
+- Token A can never be reused.
+
+Requirements:
+
+- Generate tokens using a cryptographically secure random generator.
+- Store a hash of each token rather than its raw value.
+- Associate each token with the intended session.
+- Invalidate the old token when accepting a request.
+- Ensure concurrent requests cannot successfully consume the same token twice.
+- Never put session state or sensitive data inside the token.
+- Use HTTPS in deployments.
+- Return appropriate errors for invalid, expired, or already-consumed tokens.
+
+Token rotation limits replay opportunities but does not, by itself, prevent theft of a currently valid token. Applications requiring stronger protection should also use independent authentication and appropriate client/session binding.
+
+Token consumption, session updates, and issuance of the next token must be designed together so a crash or concurrent request cannot accidentally authorize duplicate execution. Define a recovery strategy for failures that occur after consuming a token but before returning the next one.
+
+## 6. Flow interruption and precedence
+
+Flows may interrupt other flows only when an explicit relationship allows it.
+
+Do not implement implicit numeric priorities or allow arbitrary interruption of any active flow.
+
+When an interruption is requested, the runtime must honor step boundaries: a flow must not be interrupted in the middle of executing a step.
+
+Interruption and rollback are distinct concepts. Depending on the defined flow relationship and runtime policy, the interrupted flow may be suspended for later resumption or terminated with compensations for completed steps.
+
+Preserve enough state to resume a suspended flow correctly.
+
+The precise declaration syntax for flow relationships should be designed as part of the public API.
+
+## 7. Persistence
+
+Provide a JSON-file persistence adapter as the default for local development and single-process deployments.
+
+A conceptual layout is:
+
+```text
+.sybil/
+  sessions/
+    <session-id>.json
+```
+
+Requirements:
+
+- Persist enough state to resume sessions after a restart.
+- Use atomic file replacement where practical.
+- Validate session identifiers before using them in file paths.
+- Prevent concurrent operations from corrupting the same session.
+- Track step execution and compensation progress.
+- Version persisted data and provide a clear strategy for incompatible schemas.
+- Do not assume atomic file replacement provides cross-process locking or atomicity with external side effects.
+
+Define a small storage interface so alternative backends, such as SQLite, Redis, or PostgreSQL, can be added without rewriting the runtime.
+
+File persistence is not a substitute for distributed coordination in a multi-instance deployment.
+
+## 8. Execution safety and error handling
+
+The runtime must explicitly represent execution status and handle failures during:
+
+- Flow selection.
+- Step execution.
+- Session persistence.
+- Token consumption or issuance.
+- Interruption.
+- Compensation.
+- Resumption after a restart.
+
+Do not silently treat failed steps as successful. Do not automatically repeat non-idempotent operations unless the execution policy makes that safe.
+
+Because a process may crash between an external side effect and recording its result, document the delivery and recovery guarantees. Where necessary, support idempotency keys or application-defined recovery logic.
+
+The framework must distinguish between a failed operation, a failed compensation, a suspended flow, a completed flow, and a session that needs recovery.
+
+## 9. Suggested implementation sequence
+
+1. Define the public TypeScript interfaces for the model, flow, step, session, and persistence adapter.
+2. Implement deterministic execution of a single flow.
+3. Implement explicit step transitions and execution-state tracking.
+4. Add JSON session persistence and restart recovery.
+5. Add cryptographically secure, rotating, single-use continuation tokens.
+6. Integrate the runtime with Express middleware.
+7. Add model-driven selection from a catalog of flows.
+8. Add explicit flow interruption, suspension, resumption, and compensation.
+9. Add tests for concurrent requests, token replay, process restarts, failed steps, failed compensations, and persistence errors.
+10. Document the public API with a complete working example.
+
+Keep each layer independently testable. Do not make model calls part of tests that can be covered deterministically.
+
+## 10. Initial acceptance criteria
+
+The initial implementation is successful when:
+
+- A developer can register multiple flows and expose them through Express.
+- The model can select only from registered and currently permitted flows.
+- A flow can execute multiple steps and follow its defined transitions.
+- Each step exposes both `run()` and `undo()`.
+- A session can continue across multiple HTTP requests and survive a server restart.
+- Every successful continuation consumes its previous token and issues a new one.
+- Concurrent requests cannot both use the same continuation token successfully.
+- The runtime does not interrupt a step midway through execution.
+- Completed work and compensation progress are persisted sufficiently for recovery.
+- The framework handles failures explicitly rather than silently losing or duplicating execution state.
+
+The priority is a small, coherent runtime with clear semantics. Add abstractions only when they solve a demonstrated requirement.
+
+
+## 11. npm Package Architecture and Distribution
+
+**Sybil must be developed from the beginning as a reusable, publishable npm package**, not as a standalone application or an Express project that will later be extracted into a library.
+
+The intended installation and usage are:
+
+```bash
+npm install sybil
+```
+
+```ts
+import { Sybil, Flow, Step } from "sybil";
+```
+
+### Package requirements
+
+- **Language:** TypeScript, with strict type checking enabled.
+- **Runtime:** Node.js, targeting supported LTS versions.
+- **Distribution:** Publish compiled JavaScript and TypeScript declaration files (`.d.ts`).
+- **Module compatibility:** Support ESM and CommonJS consumers where practical, with correctly configured package exports.
+- **Public API:** Define explicit package entry points. Do not expose internal implementation modules unintentionally.
+- **Dependencies:** Keep production dependencies minimal.
+- **Express integration:** Express should preferably be a peer or optional dependency, rather than a mandatory dependency of the core runtime.
+- **Provider independence:** Do not hardcode a particular LLM provider or SDK into the core package.
+- **Storage independence:** JSON-file persistence is the default implementation, but storage must be replaceable through an adapter interface.
+- **Configuration:** Do not depend on application-specific environment variables, directory structures, or configuration files.
+- **Build:** Provide reproducible build, test, type-check, and packaging scripts.
+- **Testing:** Test the package through its public exports, including tests that consume its compiled distribution.
+- **Documentation:** Include a README covering installation, configuration, flow definitions, middleware integration, and session continuation.
+- **Publishing:** Configure `package.json` with appropriate `exports`, `types`, `files`, `engines`, license, and publishing metadata.
+
+### Repository structure
+
+Organize the repository as a library, with clear separation between the runtime, integrations, and examples.
+
+A possible structure:
+
+```text
+sybil/
+├── src/
+│   ├── core/
+│   ├── flow/
+│   ├── step/
+│   ├── session/
+│   ├── storage/
+│   ├── security/
+│   ├── integrations/
+│   │   └── express/
+│   └── index.ts
+├── tests/
+├── package.json
+├── tsconfig.json
+├── README.md
+└── LICENSE
+example/
+```
+
+The Express example must consume Sybil as an external package would. It must not rely on private source imports.
+
+### Additional acceptance criteria
+
+- `npm run build` produces a valid distributable package.
+- `npm pack` produces an installable package containing only the necessary distribution files.
+- The package works when installed in a separate Node.js project.
+- TypeScript consumers receive complete type definitions.
+- Consumers can import the public API without importing Express or an LLM provider they do not use.
+- The package does not require the consumer to adopt Sybil's internal project structure.
+- A complete Express example demonstrates installation and usage through the package's public API.
+
+**Important:** Treat npm package design as an architectural constraint throughout development, not as a final publishing task.
