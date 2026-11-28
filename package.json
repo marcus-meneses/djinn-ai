@@ -4,12 +4,13 @@
   "workspaces": [
     "djinn-core",
     "djinn-llm",
-    "djinn-decision"
+    "djinn-decision",
+    "djinn-agent"
   ],
   "scripts": {
-    "build": "npm run build -w @djinn-ai/core && npm run build -w @djinn-ai/llm && npm run build -w @djinn-ai/decision",
-    "check": "npm run check -w @djinn-ai/core && npm run check -w @djinn-ai/llm && npm run check -w @djinn-ai/decision",
-    "test": "npm run test -w @djinn-ai/core && npm run test -w @djinn-ai/llm && npm run test -w @djinn-ai/decision",
-    "pack:check": "npm run pack:check -w @djinn-ai/core && npm run pack:check -w @djinn-ai/llm && npm run pack:check -w @djinn-ai/decision"
+    "build": "npm run build -w @djinn-ai/core && npm run build -w @djinn-ai/llm && npm run build -w @djinn-ai/decision && npm run build -w @djinn-ai/agent",
+    "check": "npm run check -w @djinn-ai/core && npm run check -w @djinn-ai/llm && npm run check -w @djinn-ai/decision && npm run check -w @djinn-ai/agent",
+    "test": "npm run test -w @djinn-ai/core && npm run test -w @djinn-ai/llm && npm run test -w @djinn-ai/decision && npm run test -w @djinn-ai/agent",
+    "pack:check": "npm run pack:check -w @djinn-ai/core && npm run pack:check -w @djinn-ai/llm && npm run pack:check -w @djinn-ai/decision && npm run pack:check -w @djinn-ai/agent"
   }
 }

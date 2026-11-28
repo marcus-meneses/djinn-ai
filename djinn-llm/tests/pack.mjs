@@ -20,12 +20,13 @@ try {
     overrides: { '@djinn-ai/core': `file:${join(temporary, packedCore.filename)}` },
   }));
   run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', join(temporary, packedLlm.filename)]);
-  await writeFile(join(temporary, 'esm.mjs'), `import { DjinnLlm, OpenAIModel, Mcp, Tool, LocalTool, Toolbox, JsonFileStore } from '@djinn-ai/llm';
+  await writeFile(join(temporary, 'esm.mjs'), `import { DjinnLlm, OpenAIModel, Mcp, Tool, LocalTool, CodeTool, Toolbox, JsonFileStore } from '@djinn-ai/llm';
     const mcp = await Mcp.provide({ url: 'https://mcp.example.com/rpc', fetch: async () => Response.json({ jsonrpc: '2.0', id: '1', result: { tools: [{ name: 'ping', description: 'Ping service' }] } }) });
     if (!(mcp.get('ping') instanceof Tool)) throw Error('Tool failed');
     const local = new LocalTool().register({ name: 'echo', description: 'Echo', command: 'echo' });
-    const box = new Toolbox([mcp.enable(['ping']), local]);
-    if (box.describe('ping').name !== 'ping') throw Error('Toolbox failed');
+    const code = new CodeTool().register({ name: 'add', description: 'Add', handler: () => 2 });
+    const box = new Toolbox([mcp.enable(['ping']), local, code]);
+    if (box.describe('ping').name !== 'ping' || box.describe('add').name !== 'add') throw Error('Toolbox failed');
     const flow = { id: 'hello', description: 'hello', initial: 'start', steps: { start: { instructions: 'Say ok.', onExecute: () => ({ type: 'complete', output: 'ok' }), onUndo() {} } } };
     const result = await new DjinnLlm({
       flows: [flow],
@@ -34,6 +35,6 @@ try {
     }).interact({ input: 'hi' });
     if (result.output !== 'ok') throw Error('ESM failed');`);
   run(process.execPath, ['esm.mjs']);
-  run(process.execPath, ['-e', "const { DjinnLlm, OpenAIModel, GeminiModel, Mcp, Tool, LocalTool, Toolbox, JsonFileStore, Logger } = require('@djinn-ai/llm'); if (!DjinnLlm || !OpenAIModel || !GeminiModel || !Mcp || !Tool || !LocalTool || !Toolbox || !JsonFileStore || !Logger) throw Error('CJS failed'); try { require.resolve('express'); throw Error('Express unexpectedly installed'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }"]);
+  run(process.execPath, ['-e', "const { DjinnLlm, OpenAIModel, GeminiModel, Mcp, Tool, LocalTool, CodeTool, Toolbox, JsonFileStore, Logger } = require('@djinn-ai/llm'); if (!DjinnLlm || !OpenAIModel || !GeminiModel || !Mcp || !Tool || !LocalTool || !CodeTool || !Toolbox || !JsonFileStore || !Logger) throw Error('CJS failed'); try { require.resolve('express'); throw Error('Express unexpectedly installed'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }"]);
   console.log('djinn-llm package check passed: clean tarball, ESM/CJS verified, no Express dependency.');
 } finally { await rm(temporary, { recursive: true, force: true }); }

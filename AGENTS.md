@@ -1,54 +1,55 @@
-# Sybil development guide
+# Djinn AI development guide
 
-Treat `instructions` as the foundational product brief and this file (`AGENTS.md`) as the authoritative specification for evolved runtime contracts. Build and maintain the reusable TypeScript npm package in `sybil/` and keep the consuming application in `example/`.
+Treat `instructions` as the foundational product brief and this file (`AGENTS.md`) as the authoritative specification for evolved runtime contracts across the `@djinn-ai/*` monorepo.
 
-## Workspace and Antigravity operations
+## Workspace operations
 
-- **Repository layout:** There is no root `package.json`. `sybil/` is the standalone publishable library package; `example/` is an npm workspace (`example/backend` and `example/frontend`) that consumes `sybil` via the packed tarball `sybil/sybil-0.1.0.tgz`.
-- **Shell execution:** Each command tool call runs in a fresh shell session (working directory changes do not persist across calls). Use `npm --prefix sybil <script>` / `npm --prefix example <script>` or chain `cd sybil && ...` within a single command.
-- **Package synchronization:** Whenever `sybil/` public types or runtime behavior change, update and reinstall the tarball (`npm --prefix example run sync:sybil`) before running `example/` checks or builds.
+- **Repository layout:** Root `package.json` manages four publishable npm workspaces:
+  - `djinn-core/` (`@djinn-ai/core`) — zero runtime dependencies.
+  - `djinn-llm/` (`@djinn-ai/llm`) — depends on `@djinn-ai/core` + `ajv`.
+  - `djinn-decision/` (`@djinn-ai/decision`) — depends only on `@djinn-ai/core`.
+  - `djinn-agent/` (`@djinn-ai/agent`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
+- **Local examples:** `examples/` is gitignored and used for local manual verification against real LLM/MCP endpoints.
+- **Shell execution:** Each command tool call runs in a fresh shell session (working directory changes do not persist across calls). Use root workspace scripts (`npm run build`, `npm run check`, `npm test`, `npm run pack:check`) or `-w @djinn-ai/<pkg>`.
 - **Workspace cleanliness:** Do not write temporary `.*.log` files or ad-hoc debug scripts into `./`. Keep scratch files in the Antigravity conversation scratch directory.
 
 ## Architecture
 
 ### Core runtime and package boundaries
 
-- Keep the public API small and export it explicitly from `src/index.ts`.
-- Keep the runtime independent of model providers, Express, and storage backends. Express is an optional peer; never import it at runtime from the core.
-- Sybil's Express integration owns JSON parsing and HTTP request validation. Example chat routes attach imported tracing, Sybil middleware, and an error handler. The backend serves only the API; run the frontend separately.
-- Use strict TypeScript, compiled JavaScript and declarations, and ESM/CommonJS exports.
-- Sybil is the harness: abstract most, ideally all, lower-level complexity so steps deal with instructions, responses, and business decisions. Keep transport, timeouts, rate limiting, response decoding/schema validation, operational error normalization, diagnostics, and execution bookkeeping inside Sybil. Sybil derives response guidance from contracts and emits normalized development message events; consuming applications never parse provider payloads for presentation. Steps supply domain instructions and response contracts, interpret typed responses, and choose their own transitions. Do not require application steps to repeat `try/catch`, `JSON.parse`, transport error-code inspection, or error-metadata copying. Keep unexpected programming errors visible through the parent failure/recovery contract; never hide them as ordinary model unavailability or automatically retry external operations.
+- Keep each package's public API small and export it explicitly from `src/index.ts`.
+- Keep `@djinn-ai/core` independent of model providers, Express, and storage backends. Express is an optional peer; never import it at runtime from core packages.
+- Use strict TypeScript (`strict: true`, `exactOptionalPropertyTypes: true`, explicit `rootDir: "src"`), compiled ESM/CommonJS JavaScript, and `.d.ts`/`.d.cts` declarations.
+- Djinn is the harness: keep transport, timeouts, per-instance rate limiting, response decoding/schema validation, operational error normalization, redacted diagnostics, and execution bookkeeping inside the library. Keep unexpected programming errors visible through the parent failure/recovery contract; never hide them as ordinary model unavailability or automatically retry external operations.
 
-### Model configuration, intent extraction, and flow routing
+### Models, intent extraction, and flow routing
 
-- The first `Sybil` constructor argument is LLM access configuration (provider, endpoint, model ID, credentials, headers and timeout). Sybil owns prompting and flow selection internally. Never require applications to implement `select()` or substitute keyword routing for an LLM in the real example.
-- Before each flow selection, extract a short action describing user intent (for example, `hi` → `greet`) with the configured LLM, then select using both original input and intent. Keep intent transient and economical (short phrase, 512-token response budget to accommodate reasoning-enabled models, 160-character safety limit; no exact word-count rejection); prioritize the actual message and use step expectations only to resolve ambiguity. Both calls share pacing, diagnostics, and safe pre-execution failure handling. Optional interaction deadlines bound model work and prevent new application operations after expiry, without abandoning running side effects.
-- Flows own transitions; the model selects only registered, currently permitted flows. Keep selection lean: current input, intent, active flow, waiting step instructions, concise flow tool descriptions, the immediate previous reply (capped at 512 characters), and the last 2 flow transitions. Keep full conversational history, application state, step IDs, and execution history out of selection; steps retain their richer context.
-- Operational selection failures stay out of semantic conversation memory. Ambiguity uses a normal `clarification_required` outcome, preserves frames, and rotates the token without running steps.
-- Limit model requests inside Sybil, sharing budgets across sessions in one process and honoring provider cooldowns. Keep rate limiting out of example routes; never automatically retry model requests.
+- Both `DjinnLlm` and `DjinnDecision` share the unified `{ flows, model, store, state?, logger?, ... }` constructor with concrete provider model classes (`OpenAIModel`, `GeminiModel`, `TypesafeDecisionModel`, `GeminiDecisionModel`).
+- Before each flow selection in `@djinn-ai/llm`, extract a short transient user intent (512-token response budget, 160-character safety limit; no exact word-count rejection), then select using original input, intent, active flow, waiting instructions, concise parameterless flow tools, immediate previous reply (capped at 512 chars), and last 2 flow transitions.
+- Flows own transitions; the model selects only registered, currently permitted flows (flows with `routable: false` are excluded from idle routing but remain delegatable via `delegate()` and runnable via `execute()`).
+- Operational selection failures stay out of semantic conversation memory. Ambiguity uses `clarification_required`, preserves frames, and rotates the token without running steps.
+- Per-instance rate limiting lives on `LlmModel` and honors provider cooldowns; never automatically retry model requests.
 
-### Steps, substeps, interruptions, and memory
+### Steps, transitions, delegation, substeps, and tooling
 
-- Every step must declare nonempty natural-language `instructions` and implement `run` and `undo`. Sybil includes waiting-step instructions during routing and owning-step instructions in model calls; substeps supply their own instructions. Routing selects stable, meaningfully named parameterless permitted-flow tools (such as `select_smalltalk`) plus `continue` or `no_match`, never flow IDs encoded in arguments. Persist execution and compensation progress before and after side effects.
-- Steps use `context.model.respond()` with typed response contracts for application LLM calls so configuration, pacing and debug traffic stay in Sybil. The example validates names with the real LLM and uses an explicit suspending smalltalk flow; never consume smalltalk input as a resumed step's answer.
-- A `SubStep` is invoked through `context.runSubStep()` inside one parent invocation. Its context and data are local; it has no flow transition, independent record, persistence, or automatic compensation. The parent owns re-querying with an ordinary `wait` transition. Await every substep; atomicity here means one parent execution unit, not a transaction over external systems.
-- Conversation memory is bounded, version-1 compatible, and separate from execution history and subcontexts. Application business policy belongs in the example. Routing may wait for first-attempt admission; never resend provider requests automatically.
-- Permit interruptions only through explicit flow relationships and only between steps. Preserve suspended frames.
-- Store JSON-compatible session data only. Do not persist raw continuation tokens or secrets. Ordinary diagnostics exclude secrets; explicitly enabled `debugModelTraffic` development diagnostics log complete unredacted model HTTP traffic, as requested. Never add continuation tokens to model requests.
+- Steps implement `onExecute` and `onUndo` (and optional `onResume`, `onClarify`, `onReselect`, `onCancel`). Step/substep `instructions?: string` is optional (prepended to `model.respond()`/`model.act()` when present). `instructions: string` is required on `wait` transitions, `model.respond()`, and `model.act()`.
+- Provide pure transition helpers (`next`, `wait`, `complete`, `delegate`, `restart`) from `@djinn-ai/core` (re-exported by `@djinn-ai/llm` and `@djinn-ai/decision`).
+- `delegate({ flow?, step?, next, input? })` completes the calling step, suspends the parent frame at `next` (`delegated: true`, max depth 16), runs the target flow/step, and automatically executes `next` with the child's `result` (skipping `onResume`).
+- `SubStep` runs inside one parent invocation via `context.runSubStep()`; local data only, no transitions, persistence, or compensation.
+- `InteractionDeadline` bounds model work and exposes cooperative `context.signal` (`AbortSignal`) to steps and substeps.
+- Tooling in `@djinn-ai/llm`: `Mcp.provide()` discovers tools once via Streamable HTTP / JSON-RPC `tools/list` into inner `Tool` instances (supporting SSE, `initialize`, `mcp-session-id`, `isError` detail, and `close()`); `LocalTool` runs stdio tools; `.enable()` / `.disable()` return immutable `Mcp` / `LocalTool` instances; `Toolbox` composes `Mcp | LocalTool` and pairs with `model.act()` / `toolbox.call()`.
+- Bounded multi-turn agent loops live in `@djinn-ai/agent` (`Agent`), invoked inside normal steps/substeps or standalone, bounded by `maxTurns` and `signal`, with zero silent retries.
 
 ## Persistence and safety
 
-- Generate random opaque continuation tokens and persist only hashes. Consume a token durably before executing work; rotate after each accepted interaction.
-- Serialize session operations and use atomic file replacement. The JSON adapter supports one Node.js process only; do not claim distributed locking or exactly-once external effects.
-- Never automatically retry an uncertain or failed external operation. Make failures and recovery requirements visible. Recovery is a trusted application operation, not a public unauthenticated HTTP endpoint.
-- LLM selection failures before application work must preserve the flow boundary and return a durably rotated token with a distinct safe error. No-match outcomes must request clarification. Never restore consumed tokens or automatically repeat steps/compensations.
+- Generate random opaque continuation tokens and persist only SHA-256 hashes. Consume a token durably before executing work; rotate after each accepted interaction.
+- Serialize session operations and use atomic file replacement. `JsonFileStore` supports one Node.js process only.
+- Never automatically retry uncertain or failed external operations. Recovery (`recover()`, `rollback()`) is a trusted application operation.
+- Store JSON-compatible session data only (`State`). Diagnostics always redact secrets and credentials; never add continuation tokens to model requests.
 - Validate persisted schemas and identifiers. Reject unsupported versions explicitly.
-- Preserve user changes and do not publish packages or deploy services without instructions.
+- Preserve user changes and do not publish packages or deploy services without explicit instruction.
 
-## Verification and documentation
+## Verification
 
-- Sybil library tests use deterministic model stubs through public compiled exports and make no paid model calls. The example's integration and browser tests must use a configured real LLM; do not add mock providers or injectable fetch options to the example.
-- Cover transitions, waiting, restart, replay, concurrent token consumption, interruption, compensation failures, and storage failures.
-- Run `npm run check`, `npm test`, and `npm run pack:check` from `sybil/` before considering implementation complete.
-- Keep README and the external-package Express example aligned with the implemented HTTP and recovery contracts.
-- Add abstractions only for demonstrated needs. Do not turn this into a distributed orchestration platform.
+- All workspace library tests use deterministic stubs through compiled exports and make no paid model calls.
+- Run `npm run build`, `npm run check`, `npm test`, and `npm run pack:check` from the repo root before considering changes complete.

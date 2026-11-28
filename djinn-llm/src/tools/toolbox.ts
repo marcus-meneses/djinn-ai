@@ -1,24 +1,25 @@
 import { DjinnError, type Json } from '@djinn-ai/core';
 import { Mcp } from '../mcp/mcp.js';
+import { CodeTool } from './code-tool.js';
 import { LocalTool } from './local-tool.js';
 import type { ToolCallOptions, ToolCallResult, ToolDescription } from './types.js';
 
-/** Composes Mcp servers and LocalTool registries into a single collision-checked tool catalog for LlmModel.act(). */
+/** Composes Mcp servers, LocalTool registries, and CodeTool registries into a single collision-checked tool catalog for LlmModel.act(). */
 export class Toolbox {
-  private readonly sources: (Mcp | LocalTool)[] = [];
+  private readonly sources: (Mcp | LocalTool | CodeTool)[] = [];
 
-  constructor(sources: readonly (Mcp | LocalTool)[] = []) {
+  constructor(sources: readonly (Mcp | LocalTool | CodeTool)[] = []) {
     if (!Array.isArray(sources)) {
-      throw new DjinnError('INVALID_TOOLBOX', 'Toolbox sources must be an array of Mcp or LocalTool instances', 400);
+      throw new DjinnError('INVALID_TOOLBOX', 'Toolbox sources must be an array of Mcp, LocalTool, or CodeTool instances', 400);
     }
     for (const source of sources) {
       this.use(source);
     }
   }
 
-  use(source: Mcp | LocalTool): this {
-    if (!(source instanceof Mcp) && !(source instanceof LocalTool)) {
-      throw new DjinnError('INVALID_TOOLBOX', 'Toolbox source must be an Mcp or LocalTool instance', 400);
+  use(source: Mcp | LocalTool | CodeTool): this {
+    if (!(source instanceof Mcp) && !(source instanceof LocalTool) && !(source instanceof CodeTool)) {
+      throw new DjinnError('INVALID_TOOLBOX', 'Toolbox source must be an Mcp, LocalTool, or CodeTool instance', 400);
     }
     if (this.sources.includes(source)) return this;
     const existing = new Set(this.collectNames());

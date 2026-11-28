@@ -315,3 +315,52 @@ test('delegate rejects invalid targets and enforces max delegation depth', async
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('routable: false hides helper flows from idle routing while still allowing delegation and waiting continuation', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'djinn-core-routable-'));
+  try {
+    const seenIdleFlows = [];
+    const seenWaitingFlows = [];
+
+    const parent = {
+      id: 'order',
+      description: 'Order flow',
+      initial: 'start',
+      steps: {
+        start: { onExecute: () => ({ type: 'delegate', flow: 'helper', next: 'done' }), onUndo() {} },
+        done: { onExecute: ctx => ({ type: 'complete', output: `Done:${ctx.input}` }), onUndo() {} },
+      },
+    };
+    const helper = {
+      id: 'helper',
+      description: 'Internal helper flow',
+      routable: false,
+      initial: 'ask',
+      steps: {
+        ask: { onExecute: () => ({ type: 'wait', resume: 'finish', instructions: 'Expect answer.', output: 'Helper asks?' }), onUndo() {} },
+        finish: { onExecute: ctx => ({ type: 'complete', result: ctx.input }), onUndo() {} },
+      },
+    };
+
+    const engine = createEngine([parent, helper], new JsonFileStore(dir), async ({ activeFlow, flows }) => {
+      if (activeFlow === null) {
+        seenIdleFlows.push(flows.map(f => f.id));
+        return { type: 'flow', flow: 'order' };
+      }
+      seenWaitingFlows.push({ activeFlow, flows: flows.map(f => f.id) });
+      return { type: 'continue' };
+    });
+
+    const t1 = await engine.interact({ input: 'start' });
+    assert.equal(t1.status, 'waiting');
+    assert.equal(t1.output, 'Helper asks?');
+    assert.deepEqual(seenIdleFlows, [['order']]);
+
+    const t2 = await engine.interact({ input: 'yes', token: t1.token });
+    assert.equal(t2.status, 'completed');
+    assert.equal(t2.output, 'Done:yes');
+    assert.deepEqual(seenWaitingFlows, [{ activeFlow: 'helper', flows: ['helper'] }]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

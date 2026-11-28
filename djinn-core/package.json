@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Zero-dependency, persistent flow state-machine engine with rotating continuation tokens",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcus-meneses/djinn-ai.git",
+    "directory": "djinn-core"
+  },
+  "homepage": "https://github.com/marcus-meneses/djinn-ai#readme",
+  "bugs": {
+    "url": "https://github.com/marcus-meneses/djinn-ai/issues"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

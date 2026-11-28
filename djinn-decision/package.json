@@ -1,8 +1,17 @@
 {
   "name": "@djinn-ai/decision",
   "version": "0.1.0",
-  "description": "Zero-extra-dependency, deterministic Decision-API flow runtime built on djinn-core",
+  "description": "Zero-extra-dependency Decision-API flow runtime built on @djinn-ai/core",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcus-meneses/djinn-ai.git",
+    "directory": "djinn-decision"
+  },
+  "homepage": "https://github.com/marcus-meneses/djinn-ai#readme",
+  "bugs": {
+    "url": "https://github.com/marcus-meneses/djinn-ai/issues"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

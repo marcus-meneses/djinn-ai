@@ -1,8 +1,17 @@
 {
   "name": "@djinn-ai/llm",
   "version": "0.1.0",
-  "description": "LLM-powered transactional flow runtime and HTTP MCP registry built on djinn-core",
+  "description": "LLM-powered transactional flow runtime, Streamable HTTP MCP client, and local stdio tooling built on @djinn-ai/core",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcus-meneses/djinn-ai.git",
+    "directory": "djinn-llm"
+  },
+  "homepage": "https://github.com/marcus-meneses/djinn-ai#readme",
+  "bugs": {
+    "url": "https://github.com/marcus-meneses/djinn-ai/issues"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

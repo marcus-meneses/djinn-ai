@@ -8,9 +8,10 @@ Transactional, crash-safe conversational flow and tool-calling runtimes for Node
 
 | Package | Path | Runtime Dependencies | Highlights |
 | --- | --- | --- | --- |
-| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, `State`, `SessionStore`, `JsonFileStore`, `Logger`, `Step`, `SubStep`, `InteractionDeadline` (`context.signal`), optional Express middleware |
+| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, `State`, `SessionStore`, `JsonFileStore`, `Logger`, `Step`, `SubStep`, `delegate()`, transition helpers (`next`, `wait`, `complete`, `delegate`, `restart`), `routable: false`, `context.signal`, optional Express middleware |
 | [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, per-instance rate limiting, `model.respond()`, `model.act()`, `Mcp` (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `Toolbox` |
 | [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `noul`, `choice`, `score`) |
+| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` bounded multi-turn tool-calling runner (works standalone or inside `Step`/`SubStep` with `context.model` + `context.signal`) |
 
 > Express is an optional peer dependency and is never required by the core runtimes.
 
@@ -31,6 +32,8 @@ import {
   JsonFileStore,
   OpenAIModel,
   State,
+  complete,
+  wait,
   type Flow,
 } from '@djinn-ai/llm';
 
@@ -46,22 +49,28 @@ const greetingFlow: Flow = {
   initial: 'ask_name',
   steps: {
     ask_name: {
-      instructions: 'Ask the user for their name.',
-      onExecute: () => ({ type: 'wait', resume: 'save_name', output: 'What is your name?' }),
+      onExecute: () => wait({
+        resume: 'save_name',
+        instructions: 'Expect the user to reply with their personal name.',
+        output: 'What is your name?',
+      }),
       onUndo() {},
     },
     save_name: {
-      instructions: 'Extract and save the user name.',
       async onExecute(context) {
         const reply = await context.model.respond(
           'Greet the user warmly by name.',
           context.input,
         );
         if (!reply.ok) {
-          return { type: 'wait', resume: 'save_name', output: reply.problem.message };
+          return wait({
+            resume: 'save_name',
+            instructions: 'Expect the user to reply with their personal name.',
+            output: reply.problem.message,
+          });
         }
         context.state.set('name', context.input);
-        return { type: 'complete', output: reply.value };
+        return complete({ output: reply.value });
       },
       onUndo({ state }) {
         state.delete('name');

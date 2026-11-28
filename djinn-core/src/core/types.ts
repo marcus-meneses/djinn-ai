@@ -207,6 +207,8 @@ export interface Flow<
   steps: Record<string, Step<StepExtras, SubStepExtras>>;
   /** This flow may interrupt the listed target flows using these policies. */
   interrupts?: Record<string, 'suspend' | 'compensate'>;
+  /** Whether top-level idle routing may select this flow directly (defaults to true). Set false for delegate-only helper flows. */
+  routable?: boolean;
 }
 
 export interface ExecutionRecord {

@@ -395,6 +395,9 @@ export class DjinnEngine<
         throw new DjinnError('INVALID_FLOW', 'Every step needs onExecute, onUndo, and nonempty instructions if provided', 400);
       }
     }
+    if (flow.routable !== undefined && typeof flow.routable !== 'boolean') {
+      throw new DjinnError('INVALID_FLOW', 'Flow routable must be a boolean when provided', 400);
+    }
     return { ...flow, steps: { ...flow.steps }, interrupts: { ...flow.interrupts } };
   }
 
@@ -428,7 +431,11 @@ export class DjinnEngine<
 
   private async select(session: Session): Promise<boolean> {
     const active = session.active?.flow ?? null;
-    const permitted = [...this.flows.values()].filter(flow => active === null || flow.id === active || own(flow.interrupts ?? {}, active));
+    const permitted = [...this.flows.values()].filter(flow =>
+      active === null
+        ? flow.routable !== false
+        : flow.id === active || own(flow.interrupts ?? {}, active),
+    );
     let decision: RoutingDecision;
     this.logs.emit('debug', 'flow.selection.started', { activeFlow: active, permittedFlows: permitted.map(flow => flow.id) });
     const recentFlows: FlowTransition[] = [...session.archive, ...session.suspended]

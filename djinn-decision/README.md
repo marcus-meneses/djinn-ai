@@ -1,8 +1,17 @@
-# djinn-decision
+# `@djinn-ai/decision`
 
-Zero-extra-dependency, deterministic Decision-API flow runtime built on `djinn-core`.
+Zero-extra-dependency Decision-API flow runtime built on `@djinn-ai/core`.
 
-## Exports
-- `DjinnDecision` (aliased as `DjinnLite`) — Single-pass Decision-routed flow runtime with ambiguity/confidence guardrails.
-- `DecisionModel`, `TypesafeDecisionModel`, `GeminiDecisionModel` — Models for `typesafe` and `gemini` Decisions APIs (`respond`, `noul`, `choice`, `score`).
-- Re-exports `djinn-core` primitives (`Step`, `SubStep`, `JsonFileStore`, `DjinnError`).
+## Highlights
+
+- **`DjinnDecision`** — unified `{ flows, model, store, state?, logger? }` constructor supporting all `@djinn-ai/core` primitives (`delegate`, `next`/`wait`/`complete`/`restart`, `onResume`, `onClarify`, `onReselect`, `onCancel`, `context.signal`).
+- **Concrete decision models** — `TypesafeDecisionModel` and `GeminiDecisionModel` exposing `respond()`, `noul()`, `choice()`, and `score()`.
+
+## Commands
+
+```sh
+npm run build
+npm run check
+npm test
+npm run pack:check
+```
