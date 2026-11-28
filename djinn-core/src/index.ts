@@ -8,6 +8,8 @@ export { InteractionDeadline } from './core/deadline.js';
 export { assertJson, validateId, validateSession, validOutcome } from './core/validation.js';
 export { Step, SessionStore } from './core/types.js';
 export { SubStep } from './core/substep.js';
+export { next, wait, complete, delegate, restart } from './core/transitions.js';
+export type { NextOptions, WaitOptions, CompleteOptions, DelegateOptions } from './core/transitions.js';
 export { JsonFileStore } from './storage/json.js';
 export { createMiddleware } from './integrations/express.js';
 export type { LogHandler, LoggerInput } from './core/logger.js';

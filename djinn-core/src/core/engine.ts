@@ -386,8 +386,13 @@ export class DjinnEngine<
       throw new DjinnError('INVALID_FLOW', 'Flow IDs must be unique and initial steps must exist', 400);
     }
     for (const step of Object.values(flow.steps)) {
-      if (!step || typeof step.instructions !== 'string' || !step.instructions.trim() || typeof step.onExecute !== 'function' || typeof step.onUndo !== 'function') {
-        throw new DjinnError('INVALID_FLOW', 'Every step needs nonempty instructions, onExecute and onUndo', 400);
+      if (
+        !step ||
+        (step.instructions !== undefined && (typeof step.instructions !== 'string' || !step.instructions.trim())) ||
+        typeof step.onExecute !== 'function' ||
+        typeof step.onUndo !== 'function'
+      ) {
+        throw new DjinnError('INVALID_FLOW', 'Every step needs onExecute, onUndo, and nonempty instructions if provided', 400);
       }
     }
     return { ...flow, steps: { ...flow.steps }, interrupts: { ...flow.interrupts } };
@@ -434,10 +439,15 @@ export class DjinnEngine<
       if (this.deadline.expired) {
         throw new DjinnError('INTERACTION_TIMEOUT', 'This interaction took too long. Please try your message again.', 504);
       }
+      const waitingStep = session.active?.position ? this.flow(session.active.flow).steps[session.active.position] : undefined;
+      const lastTransition = session.active?.history.at(-1)?.transition;
+      const waitInstructions = lastTransition?.type === 'wait' && typeof lastTransition.instructions === 'string' && lastTransition.instructions.trim()
+        ? lastTransition.instructions.trim()
+        : undefined;
       decision = await this.logs.run({ flowId: active, stepId: session.active?.position ?? null }, () => this.adapter.select({
         input: structuredClone(session.input),
         activeFlow: active,
-        stepInstructions: session.active?.position ? this.flow(session.active.flow).steps[session.active.position]?.instructions ?? null : null,
+        stepInstructions: waitingStep ? (waitInstructions ?? waitingStep.instructions?.trim() ?? null) : null,
         recentFlows,
         previousReply,
         conversation: this.boundConversation(session.conversation ?? []),
@@ -617,7 +627,7 @@ export class DjinnEngine<
     const stepInstructions = this.flow(session.active!.flow, extraFlow).steps[record.step]!.instructions;
     const stepExtras = this.adapter.createStepExtras({
       executionId: record.id,
-      instructions: stepInstructions,
+      ...(stepInstructions !== undefined ? { instructions: stepInstructions } : {}),
       assertActive,
       track,
       logs: this.logs,
@@ -638,8 +648,8 @@ export class DjinnEngine<
         const work = (async () => {
           assertActive();
           assertJson(input);
-          if (typeof step.instructions !== 'string' || !step.instructions.trim()) {
-            throw new DjinnError('INVALID_SUBSTEP', 'Substeps need nonempty instructions', 400);
+          if (step.instructions !== undefined && (typeof step.instructions !== 'string' || !step.instructions.trim())) {
+            throw new DjinnError('INVALID_SUBSTEP', 'Substep instructions must be nonempty when provided', 400);
           }
           let childActive = true;
           const childTracked = new Set<Promise<unknown>>();
@@ -658,7 +668,7 @@ export class DjinnEngine<
             try {
               const subExtras = this.adapter.createSubStepExtras({
                 executionId: record.id,
-                instructions: step.instructions,
+                ...(step.instructions !== undefined ? { instructions: step.instructions } : {}),
                 assertActive: assertChildActive,
                 track: trackChild,
                 logs: this.logs,
@@ -707,7 +717,7 @@ export class DjinnEngine<
 
   private async withHookScope<T>(
     session: Session,
-    instructions: string,
+    instructions: string | undefined,
     buildContext: (extras: StepExtras, state: State) => T,
     operation: (context: T) => unknown,
   ): Promise<unknown> {
@@ -723,7 +733,7 @@ export class DjinnEngine<
     };
     const extras = this.adapter.createStepExtras({
       executionId: randomUUID(),
-      instructions,
+      ...(instructions !== undefined ? { instructions } : {}),
       assertActive,
       track,
       logs: this.logs,
@@ -745,7 +755,7 @@ export class DjinnEngine<
     session: Session,
     interruptedBy: string,
     stepId: string,
-    instructions: string,
+    instructions: string | undefined,
     operation: (context: ResumeContext<StepExtras>) => ResumeResult | void | Promise<ResumeResult | void>,
   ): Promise<ResumeResult | void> {
     return this.withHookScope<ResumeContext<StepExtras>>(
@@ -770,7 +780,7 @@ export class DjinnEngine<
     session: Session,
     reason: 'clarification_required' | 'no_match',
     stepId: string,
-    instructions: string,
+    instructions: string | undefined,
     operation: (context: ClarifyContext<StepExtras>) => ClarifyResult | void | Promise<ClarifyResult | void>,
   ): Promise<ClarifyResult | void> {
     return this.withHookScope<ClarifyContext<StepExtras>>(
@@ -793,7 +803,7 @@ export class DjinnEngine<
   private async withReselectContext(
     session: Session,
     stepId: string,
-    instructions: string,
+    instructions: string | undefined,
     operation: (context: ReselectContext<StepExtras>) => ReselectResult | void | Promise<ReselectResult | void>,
   ): Promise<ReselectResult | void> {
     return this.withHookScope<ReselectContext<StepExtras>>(
@@ -817,7 +827,7 @@ export class DjinnEngine<
     reason: 'rollback' | 'interrupted' | 'restarted',
     interruptedBy: string | null,
     stepId: string,
-    instructions: string,
+    instructions: string | undefined,
     operation: (context: CancelContext<StepExtras>) => CancelResult | void | Promise<CancelResult | void>,
   ): Promise<CancelResult | void> {
     return this.withHookScope<CancelContext<StepExtras>>(
@@ -866,6 +876,11 @@ export class DjinnEngine<
         throw new Error('Unknown delegation target step');
       }
       return;
+    }
+    if (result.type === 'wait') {
+      if (typeof result.instructions !== 'string' || !result.instructions.trim()) {
+        throw new Error('Wait transitions require nonempty instructions');
+      }
     }
     const next = result.type === 'next' ? result.step : result.type === 'wait' ? result.resume : null;
     if (next !== null && !own(this.flow(session.active!.flow, extraFlow).steps, next)) {

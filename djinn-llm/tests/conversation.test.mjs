@@ -9,7 +9,7 @@ import { DjinnLlm, OpenAIModel, JsonFileStore } from '../dist/index.js';
 
 const modelConfig = { model: 'conversation-test', baseURL: 'https://fixture.invalid/v1', rateLimit: false };
 const flows = [{ id: 'main', description: 'Main', initial: 'reply', steps: {
-  reply: { instructions: 'Process the supplied test input.', onExecute: ({ input }) => ({ type: 'wait', resume: 'reply', output: { message: `Answer: ${input}` } }), onUndo() {} },
+  reply: { instructions: 'Process the supplied test input.', onExecute: ({ input }) => ({ type: 'wait', resume: 'reply', instructions: 'Process the supplied test input.', output: { message: `Answer: ${input}` } }), onUndo() {} },
 } }];
 async function fixture(t, options = {}, catalog = flows) {
   const directory = await mkdtemp(join(tmpdir(), 'sybil-conversation-unit-'));
@@ -32,7 +32,7 @@ async function fixture(t, options = {}, catalog = flows) {
 test('transcripts contain completed messages, survive restart, and exclude transport tokens', async t => {
   let observed;
   const catalog = [{ ...flows[0], steps: { reply: { instructions: 'Process the supplied test input.',
-    onExecute(context) { observed = context.conversation; return { type: 'wait', resume: 'reply', output: 'Hello' }; }, onUndo() {},
+    onExecute(context) { observed = context.conversation; return { type: 'wait', resume: 'reply', instructions: 'Process the supplied test input.', output: 'Hello' }; }, onUndo() {},
   } } }];
   const { agent, store, prompts, makeAgent } = await fixture(t, {}, catalog);
   const first = await agent.interact({ input: 'I need a massage appointment' });
@@ -70,7 +70,7 @@ test('routing excludes application internals and uses a smaller window than step
     onExecute(context) {
       observed = context;
       context.state.set('privateBusinessData', 'internal-only-marker');
-      return { type: 'wait', resume: 'reply', output: `Answer: ${context.input}` };
+      return { type: 'wait', resume: 'reply', instructions: 'Process the supplied test input.', output: `Answer: ${context.input}` };
     }, onUndo() {},
   } } }];
   const { agent, store, prompts } = await fixture(t, {}, catalog);

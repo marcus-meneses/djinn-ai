@@ -22,7 +22,7 @@ test('djinn-core onResume composes wait output, persists interruptedBy, and neve
       steps: {
         ask: {
           instructions: 'Ask for cancellation reason',
-          onExecute: () => ({ type: 'wait', resume: 'evaluate', output: 'Why are you cancelling?' }),
+          onExecute: () => ({ type: 'wait', resume: 'evaluate', instructions: 'Expect cancellation reason.', output: 'Why are you cancelling?' }),
           onUndo: () => {},
         },
         evaluate: {
@@ -117,7 +117,7 @@ test('djinn-core onResume supports stepping back via next and finishing via comp
           onExecute: (ctx) => {
             const count = Number(ctx.state.get('stepOneRuns') ?? 0) + 1;
             ctx.state.set('stepOneRuns', count);
-            return { type: 'wait', resume: 'step-two', output: `Step one #${count}` };
+            return { type: 'wait', resume: 'step-two', instructions: 'Wait in step two.', output: `Step one #${count}` };
           },
           onUndo: () => {},
         },
@@ -197,7 +197,7 @@ test('djinn-core onClarify handles clarification_required and no_match on waitin
       steps: {
         ask: {
           instructions: 'Ask for color',
-          onExecute: () => ({ type: 'wait', resume: 'collect', output: 'What is your favorite color?' }),
+          onExecute: () => ({ type: 'wait', resume: 'collect', instructions: 'Expect favorite color.', output: 'What is your favorite color?' }),
           onUndo: () => {},
         },
         collect: {
@@ -263,7 +263,7 @@ test('djinn-core restarting a flow midway triggers onUndo rollback and onCancel 
             ctx.state.set('attempt', attempt);
             ctx.state.set('draft', `draft-${attempt}`);
             events.push(`execute:step-one:${attempt}`);
-            return { type: 'wait', resume: 'step-two', output: `Enter value (attempt ${attempt})` };
+            return { type: 'wait', resume: 'step-two', instructions: 'Expect value.', output: `Enter value (attempt ${attempt})` };
           },
           onUndo: (ctx) => {
             events.push(`undo:step-one:${ctx.state.get('draft')}`);
@@ -340,7 +340,7 @@ test('djinn-core onReselect can absorb panic retyping with wait or run maintenan
             const attempt = Number(ctx.state.get('attempt') ?? 0) + 1;
             ctx.state.set('attempt', attempt);
             events.push(`execute:step-one:${attempt}`);
-            return { type: 'wait', resume: 'step-two', output: `Step one #${attempt}` };
+            return { type: 'wait', resume: 'step-two', instructions: 'Wait in step two.', output: `Step one #${attempt}` };
           },
           onUndo: () => {
             events.push('undo:step-one');

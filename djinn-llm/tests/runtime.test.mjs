@@ -39,7 +39,7 @@ async function fixture(t, flows, model = choose, options = {}) {
 }
 const expectCode = code => error => error instanceof SybilError && error.code === code;
 const waitingFlow = () => flow({
-  start: step(() => ({ type: 'wait', resume: 'finish', result: 'prepared', output: 'Name?' })),
+  start: step(() => ({ type: 'wait', resume: 'finish', instructions: 'Expect a name.', result: 'prepared', output: 'Name?' })),
   finish: step(({ input }) => ({ type: 'complete', output: input })),
 });
 
@@ -72,7 +72,7 @@ test('wait, restart, token rotation, hash-only persistence, replay rejection', a
 
 test('concurrent requests across adapter instances consume token exactly once', async t => {
   let calls = 0;
-  const flows = [flow({ start: step(() => ({ type: 'wait', resume: 'finish' })), finish: step(async () => {
+  const flows = [flow({ start: step(() => ({ type: 'wait', resume: 'finish', instructions: 'Wait for input.' })), finish: step(async () => {
     calls++; await new Promise(resolve => setTimeout(resolve, 20)); return { type: 'complete' };
   }) })];
   const { agent, directory } = await fixture(t, flows);
@@ -114,7 +114,7 @@ test('compensation runs in reverse order before interrupting flow', async t => {
   const events = [];
   const main = flow({
     start: { instructions: 'Process the supplied test input.', onExecute: () => ({ type: 'next', step: 'wait', result: 1 }), onUndo: async (_, result) => { events.push(result); } },
-    wait: { instructions: 'Process the supplied test input.', onExecute: () => ({ type: 'wait', resume: 'wait', result: 2 }), onUndo: async (_, result) => { events.push(result); } },
+    wait: { instructions: 'Process the supplied test input.', onExecute: () => ({ type: 'wait', resume: 'wait', instructions: 'Wait for input.', result: 2 }), onUndo: async (_, result) => { events.push(result); } },
   });
   const cancel = flow({ start: step(() => { events.push('cancel'); return { type: 'complete' }; }) },
     { id: 'cancel', interrupts: { main: 'compensate' } });
@@ -129,7 +129,7 @@ test('failed compensation requires explicit retry; completed undos do not repeat
   let fail = true; const undos = [];
   const main = flow({
     start: { instructions: 'Process the supplied test input.', onExecute: () => ({ type: 'next', step: 'wait' }), onUndo: async () => { if (fail) throw Error('private'); undos.push('start'); } },
-    wait: { instructions: 'Process the supplied test input.', onExecute: () => ({ type: 'wait', resume: 'wait' }), onUndo: async () => { undos.push('wait'); } },
+    wait: { instructions: 'Process the supplied test input.', onExecute: () => ({ type: 'wait', resume: 'wait', instructions: 'Wait for input.' }), onUndo: async () => { undos.push('wait'); } },
   });
   const cancel = flow({ start: step(() => ({ type: 'complete' })) }, { id: 'cancel', interrupts: { main: 'compensate' } });
   const model = { select: async ({ input }) => input === 'cancel' ? 'cancel' : 'main' };
@@ -256,8 +256,8 @@ test('interrupting request cannot select or undo while a step is running', async
   const gate = new Promise(resolve => { release = resolve; });
   const events = [];
   const main = flow({
-    start: step(() => ({ type: 'wait', resume: 'slow' })),
-    slow: { instructions: 'Process the supplied test input.', onExecute: async () => { events.push('run'); entered(); await gate; events.push('finished'); return { type: 'wait', resume: 'slow' }; },
+    start: step(() => ({ type: 'wait', resume: 'slow', instructions: 'Wait for input.' })),
+    slow: { instructions: 'Process the supplied test input.', onExecute: async () => { events.push('run'); entered(); await gate; events.push('finished'); return { type: 'wait', resume: 'slow', instructions: 'Wait for input.' }; },
       onUndo: () => { events.push('undo'); } },
   });
   const cancel = flow({ start: step(() => ({ type: 'complete' })) }, { id: 'cancel', interrupts: { main: 'compensate' } });
@@ -311,7 +311,7 @@ test('ESM and CommonJS stores coordinate in the same process', async t => {
   const { createRequire } = await import('node:module');
   const cjs = createRequire(import.meta.url)('../dist/index.cjs');
   let effects = 0;
-  const flows = [flow({ start: step(() => ({ type: 'wait', resume: 'finish' })), finish: step(async () => {
+  const flows = [flow({ start: step(() => ({ type: 'wait', resume: 'finish', instructions: 'Wait for input.' })), finish: step(async () => {
     effects++; await new Promise(resolve => setTimeout(resolve, 20)); return { type: 'complete' };
   }) })];
   const { agent, directory } = await fixture(t, flows);
@@ -508,7 +508,7 @@ test('provider outages rotate tokens, preserve the waiting frame, and continue a
   const entries = [];
   let unavailable = false; let requests = 0; let executed = 0;
   const flows = [flow({
-    start: step(({ state }) => { state.set('kept', 'original-state'); return { type: 'wait', resume: 'finish' }; }),
+    start: step(({ state }) => { state.set('kept', 'original-state'); return { type: 'wait', resume: 'finish', instructions: 'Wait for input.' }; }),
     finish: step(({ state, input }) => { executed++; assert.equal(state.get('kept'), 'original-state'); return { type: 'complete', output: input }; }),
   })];
   const { store, directory } = await fixture(t, []);

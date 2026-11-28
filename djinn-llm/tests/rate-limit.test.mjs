@@ -33,7 +33,7 @@ function memoryStore() {
   };
 }
 const flows = [{ id: 'main', description: 'Task', initial: 'wait', steps: {
-  wait: { instructions: 'Process the supplied test input.', onExecute: ({ state }) => { state.set('runs', Number(state.get('runs') ?? 0) + 1); return { type: 'wait', resume: 'wait' }; }, onUndo() {} },
+  wait: { instructions: 'Process the supplied test input.', onExecute: ({ state }) => { state.set('runs', Number(state.get('runs') ?? 0) + 1); return { type: 'wait', resume: 'wait', instructions: 'Process the supplied test input.' }; }, onUndo() {} },
 } }];
 
 for (const useCommonJS of [false, true]) {

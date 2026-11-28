@@ -90,7 +90,7 @@ test('subcontext is fresh after re-query and restart; interruption does not invo
   const parent = { instructions: 'Process the supplied test input.',
     async onExecute(context) {
       const result = await context.runSubStep(child, context.input);
-      if (!result.valid) return { type: 'wait', resume: 'parent', output: 'Name?' };
+      if (!result.valid) return { type: 'wait', resume: 'parent', instructions: 'Expect a valid name.', output: 'Name?' };
       context.state.set('name', result.name);
       return { type: 'complete', output: result.name };
     }, onUndo() {},
@@ -169,7 +169,7 @@ for (const handled of [true, false]) {
         try { await context.runSubStep(new Fail(), null); }
         catch (error) {
           if (!handled) throw error;
-          return { type: 'wait', resume: 'parent', output: 'Please try again' };
+          return { type: 'wait', resume: 'parent', instructions: 'Retry input.', output: 'Please try again' };
         }
       }, onUndo() {},
     })]);
@@ -256,7 +256,7 @@ test('unfinished compensation substeps drain before undo is marked failed', asyn
   instructions = 'Process the supplied substep input.';
  async run() { started(); await gate; return null; } }
   const catalog = [flow({ instructions: 'Process the supplied test input.',
-    onExecute: () => ({ type: 'wait', resume: 'parent' }),
+    onExecute: () => ({ type: 'wait', resume: 'parent', instructions: 'Wait for input.' }),
     onUndo(context) { sessionId = context.sessionId; void context.runSubStep(new Cleanup(), null); },
   }), { id: 'cancel', description: 'Cancel', initial: 'cancel', interrupts: { main: 'compensate' },
     steps: { cancel: { instructions: 'Process the supplied test input.', onExecute: () => ({ type: 'complete' }), onUndo() {} } } }];

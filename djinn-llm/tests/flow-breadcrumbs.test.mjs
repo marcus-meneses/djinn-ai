@@ -40,12 +40,12 @@ test('router receives last 2 flow changes in recentFlows instead of full convers
     steps: {
       ask_name: {
         instructions: 'Ask for guest name.',
-        onExecute: () => ({ type: 'wait', resume: 'ask_time', output: 'What is your name?' }),
+        onExecute: () => ({ type: 'wait', resume: 'ask_time', instructions: 'Ask for reservation time.', output: 'What is your name?' }),
         onUndo() {},
       },
       ask_time: {
         instructions: 'Ask for reservation time.',
-        onExecute: () => ({ type: 'wait', resume: 'confirm', output: 'What time?' }),
+        onExecute: () => ({ type: 'wait', resume: 'confirm', instructions: 'Confirm booking.', output: 'What time?' }),
         onUndo() {},
       },
       confirm: {

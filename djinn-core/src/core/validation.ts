@@ -62,7 +62,7 @@ export function validOutcome(value: unknown): boolean {
   const r = value as Record<string, unknown>;
   return r.type === 'complete' ||
     (r.type === 'next' && typeof r.step === 'string') ||
-    (r.type === 'wait' && typeof r.resume === 'string') ||
+    (r.type === 'wait' && typeof r.resume === 'string' && (r.instructions === undefined || typeof r.instructions === 'string')) ||
     (r.type === 'delegate' &&
       typeof r.next === 'string' &&
       (r.flow === undefined || typeof r.flow === 'string') &&

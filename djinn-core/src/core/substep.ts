@@ -6,6 +6,7 @@ export abstract class SubStep<
   Result extends Json = Json,
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
 > {
-  abstract readonly instructions: string;
+  /** Optional natural-language guidance prepended to substep model calls when present. */
+  readonly instructions?: string;
   abstract run(context: SubStepContext<Input, SubStepExtras>): Result | Promise<Result>;
 }

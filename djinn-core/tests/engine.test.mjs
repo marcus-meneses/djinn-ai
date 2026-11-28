@@ -32,7 +32,7 @@ test('DjinnEngine executes multi-step interact, wait, token rotation, substep, a
         ask: {
           instructions: 'Ask for user name.',
           onExecute() {
-            return { type: 'wait', resume: 'finish', output: 'What is your name?' };
+            return { type: 'wait', resume: 'finish', instructions: 'Expect a name.', output: 'What is your name?' };
           },
           onUndo() {},
         },
@@ -88,7 +88,7 @@ test('DjinnEngine supports headless execute(), rollback(), suspend/onResume, and
         step1: {
           instructions: 'First step.',
           onExecute() {
-            return { type: 'wait', resume: 'step2', output: 'Step 1 done', result: 'r1' };
+            return { type: 'wait', resume: 'step2', instructions: 'Expect step 2 input.', output: 'Step 1 done', result: 'r1' };
           },
           onUndo(_ctx, result) {
             undone.push(result);

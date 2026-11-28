@@ -15,6 +15,11 @@ export {
   ConsoleLogger,
   NoopLogger,
   createMiddleware,
+  next,
+  wait,
+  complete,
+  delegate,
+  restart,
 } from '@djinn-ai/core';
 export type {
   LlmModelOptions,
@@ -46,6 +51,10 @@ export type {
   RoutingDecision,
   FlowTransition,
   StepResult,
+  NextOptions,
+  WaitOptions,
+  CompleteOptions,
+  DelegateOptions,
   ResumeResult,
   ClarifyResult,
   ReselectResult,

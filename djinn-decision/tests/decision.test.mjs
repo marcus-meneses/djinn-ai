@@ -74,7 +74,7 @@ test('DjinnDecision uses unified { flows, model, store, logger } constructor', a
         ask: {
           instructions: 'Ask for approval.',
           onExecute() {
-            return { type: 'wait', resume: 'confirm', output: 'Approve?' };
+            return { type: 'wait', resume: 'confirm', instructions: 'Expect approval.', output: 'Approve?' };
           },
           onUndo() {
             undone.push('ask');

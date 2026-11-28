@@ -9,7 +9,7 @@ function fixture(fetch, overrides = {}, catalog) {
   const sessions = new Map(); const entries = []; let executions = 0;
   const store = { exclusive: async (_id, operation) => operation(), load: async id => structuredClone(sessions.get(id) ?? null), save: async session => { sessions.set(session.id, structuredClone(session)); } };
   const flows = [{ id: 'reservation', description: 'Make a reservation.', initial: 'ask', steps: {
-    ask: { instructions: 'Ask for a name.', onExecute() { executions++; return { type: 'wait', resume: 'collect', output: 'Name?' }; }, onUndo() {} },
+    ask: { instructions: 'Ask for a name.', onExecute() { executions++; return { type: 'wait', resume: 'collect', instructions: 'Expect a personal name.', output: 'Name?' }; }, onUndo() {} },
     collect: { instructions: 'Expect a personal name.', onExecute({ input }) { executions++; return { type: 'complete', output: input }; }, onUndo() {} },
   } }];
   const model = new OpenAIModel({ model: randomUUID(), baseURL: 'https://fixture.invalid/v1', rateLimit: false, fetch, ...overrides });

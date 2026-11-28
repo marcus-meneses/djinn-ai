@@ -29,7 +29,7 @@ export function crashRuntime(directory, scenario, checkpoint = async () => {}) {
         await pause('run-before-effect', sessionId, executionId);
         await effect('run', executionId);
         await pause('run-after-effect', sessionId, executionId);
-        return undoScenario ? { type: 'wait', resume: 'finish', result: executionId } : { type: 'next', step: 'finish', result: executionId };
+        return undoScenario ? { type: 'wait', resume: 'finish', instructions: 'Wait for continuation.', result: executionId } : { type: 'next', step: 'finish', result: executionId };
       },
       async onUndo({ sessionId, executionId }) {
         await pause('undo-before-effect', sessionId, executionId);

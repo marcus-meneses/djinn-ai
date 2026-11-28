@@ -98,7 +98,7 @@ test('execute within an active session suspends the running flow, preserves the 
         instructions: 'Start a draft and ask for the guest name.',
         onExecute({ state }) {
           state.set('draft', true);
-          return { type: 'wait', resume: 'collect', output: 'What name should I use?' };
+          return { type: 'wait', resume: 'collect', instructions: 'Expect guest name.', output: 'What name should I use?' };
         },
         onUndo({ state }) { state.delete('draft'); },
       },
@@ -339,7 +339,7 @@ test('rollback programmatically rolls back completed steps in reverse and termin
         instructions: 'Second step.',
         onExecute({ state }) {
           state.set('s2', true);
-          return { type: 'wait', resume: 'step2', output: 'waiting in step 2', result: { step: 2 } };
+          return { type: 'wait', resume: 'step2', instructions: 'Waiting in step 2.', output: 'waiting in step 2', result: { step: 2 } };
         },
         onUndo({ state }, result) {
           undos.push({ step: 'step2', result });

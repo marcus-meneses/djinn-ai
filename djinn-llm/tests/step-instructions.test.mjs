@@ -11,7 +11,7 @@ function store() {
   return { exclusive: async (_id, operation) => operation(), load: async id => structuredClone(sessions.get(id) ?? null), save: async session => { sessions.set(session.id, structuredClone(session)); } };
 }
 const flow = steps => ({ id: 'reservation', description: 'Create a reservation.', initial: 'ask', steps });
-const ask = { instructions: 'Ask for a name.', onExecute: () => ({ type: 'wait', resume: 'collect', output: 'Name?' }), onUndo() {} };
+const ask = { instructions: 'Ask for a name.', onExecute: () => ({ type: 'wait', resume: 'collect', instructions: 'Expect a personal name in response to the name question.', output: 'Name?' }), onUndo() {} };
 
 test('waiting-step instructions inform routing and step model calls without leaking state or history', async () => {
   const requests = [];
@@ -98,9 +98,44 @@ for (const [name, args] of [['continue', 'null'], ['continue', '[]'], ['continue
   });
 }
 
-test('registered steps require nonempty natural-language instructions', () => {
-  for (const instructions of [undefined, '', '  ', 123]) {
+test('step instructions are optional, invalid when blank/non-string, and wait transitions require nonempty instructions', async () => {
+  // Omitting instructions on a step is valid.
+  const noStepInstructions = new DjinnLlm({
+    model: new OpenAIModel({
+      ...modelConfig,
+      fetch: withIntent(async (_url, init) => {
+        const body = JSON.parse(init.body);
+        if (body.tools) return call('select_reservation');
+        assert.equal(body.messages[0].content, 'Explicit prompt only.');
+        return text('Ada');
+      }),
+    }),
+    flows: [flow({
+      ask: {
+        async onExecute({ model, input }) {
+          const reply = await model.respond('Explicit prompt only.', input);
+          return { type: 'complete', output: reply.ok ? reply.value : 'err' };
+        },
+        onUndo() {},
+      },
+    })],
+    store: store(),
+  });
+  assert.equal((await noStepInstructions.interact({ input: 'Ada' })).output, 'Ada');
+
+  // Blank or non-string step instructions are still rejected.
+  for (const instructions of ['', '  ', 123]) {
     assert.throws(() => new DjinnLlm({ model: new OpenAIModel(modelConfig), flows: [flow({ ask: { ...ask, instructions } })] }), error => error.code === 'INVALID_FLOW');
+  }
+
+  // Wait transitions without nonempty instructions fail the step.
+  for (const instructions of [undefined, '', '   ', 123]) {
+    const missingWaitInstructions = new DjinnLlm({
+      model: new OpenAIModel({ ...modelConfig, fetch: withIntent(async () => call('select_reservation')) }),
+      flows: [flow({ ask: { onExecute: () => ({ type: 'wait', resume: 'ask', instructions }), onUndo() {} } })],
+      store: store(),
+    });
+    await assert.rejects(() => missingWaitInstructions.interact({ input: 'Reserve' }), error => error.code === 'STEP_FAILED');
   }
 });
 

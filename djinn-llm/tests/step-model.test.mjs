@@ -72,7 +72,7 @@ for (const [response, expected] of [
         const res = await model.respond('Validate', 'input');
         assert.equal(res.ok, false);
         assert.equal(res.problem.code, expected);
-        return { type: 'wait', resume: 'run', output: 'Please try again later' };
+        return { type: 'wait', resume: 'run', instructions: 'Retry later.', output: 'Please try again later' };
       }, onUndo() {},
     }, async (_url, init) => { calls++; return JSON.parse(init.body).tools ? route('task') : response(); });
     const result = await agent.interact({ input: 'test' });
@@ -88,7 +88,7 @@ test('step provider cooldown is shared with routing and never retried', async ()
       const res = await model.respond('Reply', null);
       assert.equal(res.ok, false);
       assert.equal(res.problem.code, 'MODEL_RATE_LIMITED');
-      return { type: 'wait', resume: 'run' };
+      return { type: 'wait', resume: 'run', instructions: 'Retry later.' };
     }, onUndo() {},
   }, async (_url, init) => { calls++; return JSON.parse(init.body).tools ? route('task') : new Response('busy', { status: 429, headers: { 'Retry-After': '60' } }); }, { requestsPerMinute: 6000 });
   const first = await agent.interact({ input: 'test' });
@@ -155,7 +155,7 @@ for (const [name, reply, code] of [
   test(`respond normalizes ${name} into a safe result without retry or loss of continuation`, async () => {
     let calls = 0;
     const { agent, entries } = fixture({ instructions: 'Process the supplied test input.',
-      async onExecute({ model }) { return { type: 'wait', resume: 'run', output: await model.respond('Validate', 'Ada', decisionSchema) }; }, onUndo() {},
+      async onExecute({ model }) { return { type: 'wait', resume: 'run', instructions: 'Retry later.', output: await model.respond('Validate', 'Ada', decisionSchema) }; }, onUndo() {},
     }, async (_url, init) => { calls++; return JSON.parse(init.body).tools ? route('task') : reply(); });
     const result = await agent.interact({ input: 'Ada' });
     assert.equal(result.status, 'waiting'); assert.ok(result.token);
@@ -207,7 +207,7 @@ test('respond timeout settles the nested substep and returns a usable waiting pa
   instructions = 'Process the supplied substep input.';
  run({ model }) { return model.respond('Validate', null, decisionSchema); } }
   const { agent } = fixture({ instructions: 'Process the supplied test input.',
-    async onExecute(context) { return { type: 'wait', resume: 'run', output: await context.runSubStep(new Validate(), null) }; }, onUndo() {},
+    async onExecute(context) { return { type: 'wait', resume: 'run', instructions: 'Retry later.', output: await context.runSubStep(new Validate(), null) }; }, onUndo() {},
   }, async (_url, { body, signal }) => {
     calls++;
     if (JSON.parse(body).tools) return route('task');
@@ -225,7 +225,7 @@ test('respond timeout settles the nested substep and returns a usable waiting pa
 test('respond retains provider cooldown metadata and shares the budget with subsequent routing', async () => {
   let calls = 0;
   const { agent } = fixture({ instructions: 'Process the supplied test input.',
-    async onExecute({ model }) { return { type: 'wait', resume: 'run', output: await model.respond('Validate', null) }; }, onUndo() {},
+    async onExecute({ model }) { return { type: 'wait', resume: 'run', instructions: 'Retry later.', output: await model.respond('Validate', null) }; }, onUndo() {},
   }, async (_url, init) => { calls++; return JSON.parse(init.body).tools ? route('task') : new Response('busy', { status: 429, headers: { 'Retry-After': '60' } }); }, { requestsPerMinute: 6000 });
   const first = await agent.interact({ input: null });
   assert.equal(first.output.problem.code, 'MODEL_RATE_LIMITED'); assert.ok(first.output.problem.retryAfterMs > 59000);

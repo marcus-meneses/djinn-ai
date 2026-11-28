@@ -33,7 +33,7 @@ export interface RoutingSelectionInput {
 
 export interface AdapterScope {
   readonly executionId: string;
-  readonly instructions: string;
+  readonly instructions?: string;
   readonly assertActive: () => void;
   readonly track: <T>(work: Promise<T>) => Promise<T>;
   readonly logs: Diagnostics;
@@ -65,7 +65,7 @@ export type RuntimeAdapterFactory<
 
 export type StepResult =
   | { type: 'next'; step: string; result?: Json; output?: Json }
-  | { type: 'wait'; resume: string; result?: Json; output?: Json }
+  | { type: 'wait'; resume: string; instructions: string; result?: Json; output?: Json }
   | { type: 'complete'; result?: Json; output?: Json }
   | { type: 'delegate'; flow?: string; step?: string; next: string; input?: Json; result?: Json; output?: Json };
 
@@ -183,8 +183,8 @@ export abstract class Step<
   StepExtras extends Record<string, unknown> = Record<string, never>,
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
 > {
-  /** Natural-language guidance: purpose, expected input, and response behavior. */
-  abstract readonly instructions: string;
+  /** Optional natural-language guidance prepended to step model calls when present. */
+  readonly instructions?: string;
   abstract onExecute(context: StepContext<StepExtras, SubStepExtras>): StepResult | Promise<StepResult>;
   abstract onUndo(context: StepContext<StepExtras, SubStepExtras>, result: Json): void | Promise<void>;
   /** Optional hook invoked immediately when a suspended frame resumes after an interrupting flow finishes. */

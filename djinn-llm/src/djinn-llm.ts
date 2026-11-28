@@ -22,6 +22,7 @@ function createModelAccess(client: LlmModel, scope: AdapterScope): ModelAccess {
     if (typeof request !== 'string' || !request.trim()) {
       throw new DjinnError('INVALID_MODEL_REQUEST', 'Model instructions must be nonempty', 400);
     }
+    if (!instructions) return request;
     return request === instructions ? instructions : `${instructions}\n\n${request}`;
   };
   const prepare = (input: Json): Json => {

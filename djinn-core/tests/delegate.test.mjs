@@ -69,7 +69,7 @@ test('flow-wise delegation suspends parent, runs multi-step child across restart
           instructions: 'Send OTP code',
           onExecute(ctx) {
             events.push(`auth.send_otp:${ctx.input.email}`);
-            return { type: 'wait', resume: 'verify_otp', output: 'Enter the 6-digit code.' };
+            return { type: 'wait', resume: 'verify_otp', instructions: 'Expect a 6-digit OTP code.', output: 'Enter the 6-digit code.' };
           },
           onUndo() {},
         },
@@ -250,7 +250,7 @@ test('nested delegation preserves falsy results and rollback clears delegated st
       steps: {
         hold: {
           instructions: 'Wait',
-          onExecute: () => ({ type: 'wait', resume: 'hold', output: 'waiting' }),
+          onExecute: () => ({ type: 'wait', resume: 'hold', instructions: 'Wait for continuation.', output: 'waiting' }),
           onUndo: () => { undos.push('child.hold'); },
         },
       },

@@ -12,7 +12,7 @@ const route = name => Response.json({ choices: [{ message: { tool_calls: [{ type
 const model = (extras = {}) => new OpenAIModel({ model: randomUUID(), baseURL: 'https://fixture.invalid/v1', rateLimit: false, ...extras });
 const step = run => ({ instructions: 'Process the user answer.', onExecute: run, onUndo() {} });
 const main = steps => ({ id: 'main', description: 'Main task.', initial: 'ask', steps });
-const waiting = () => main({ ask: step(() => ({ type: 'wait', resume: 'finish', output: 'Name?' })), finish: step(({ input }) => ({ type: 'complete', output: input })) });
+const waiting = () => main({ ask: step(() => ({ type: 'wait', resume: 'finish', instructions: 'Process the user answer.', output: 'Name?' })), finish: step(({ input }) => ({ type: 'complete', output: input })) });
 function memory() {
   const sessions = new Map();
   return { exclusive: async (_id, operation) => operation(), load: async id => structuredClone(sessions.get(id) ?? null), save: async session => { sessions.set(session.id, structuredClone(session)); } };
@@ -38,7 +38,7 @@ for (const phase of ['run', 'undo']) {
       onExecute(context) {
         sessionId = context.sessionId;
         if (phase === 'run') void context.model.respond('Reply', null);
-        return { type: 'wait', resume: 'ask' };
+        return { type: 'wait', resume: 'ask', instructions: 'Wait for input.' };
       },
       onUndo(context) { void context.model.respond('Undo reply', null); },
     };
