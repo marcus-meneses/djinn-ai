@@ -168,9 +168,9 @@ export class DjinnEngine<
       // No model call or side effect occurs until consumption has been persisted.
       await this.save(session);
       this.logs.emit('info', request.token ? 'token.consumed' : 'session.created', { generation: session.generation });
-      if (!resumedCompensation && !await this.select(session)) return this.issue(session, true);
+      if (!resumedCompensation && !await this.select(session)) return this.issue(session, true, request.input);
       await this.runSteps(session);
-      return this.issue(session, true);
+      return this.issue(session, true, request.input);
     }));
   }
 
@@ -348,13 +348,13 @@ export class DjinnEngine<
     }
   }
 
-  private async issue(session: Session, recordConversation = false): Promise<InteractionResult> {
+  private async issue(session: Session, recordConversation = false, userInput?: Json): Promise<InteractionResult> {
     if (recordConversation && session.lastInteraction?.outcome !== 'selection_failed' && this.conversationLimit > 0) {
       const text = (value: Json): string => typeof value === 'string' ? value
         : value && !Array.isArray(value) && typeof value === 'object' && typeof value.message === 'string'
           ? value.message : JSON.stringify(value);
       session.conversation = this.boundConversation([...(session.conversation ?? []),
-        { role: 'user', content: text(session.input) }, { role: 'assistant', content: text(session.output) }]);
+        { role: 'user', content: text(userInput === undefined ? session.input : userInput) }, { role: 'assistant', content: text(session.output) }]);
     } else session.conversation = this.boundConversation(session.conversation ?? []);
     const token = `${session.id}.${randomBytes(32).toString('base64url')}`;
     session.generation += 1;
@@ -393,8 +393,8 @@ export class DjinnEngine<
     return { ...flow, steps: { ...flow.steps }, interrupts: { ...flow.interrupts } };
   }
 
-  private frame(flow: string): Frame {
-    return { id: randomUUID(), flow, position: this.flow(flow).initial, history: [], status: 'active' };
+  private frame(flow: string, startStep?: string, extraFlow?: Flow<StepExtras, SubStepExtras>): Frame {
+    return { id: randomUUID(), flow, position: startStep ?? this.flow(flow, extraFlow).initial, history: [], status: 'active' };
   }
 
   private flow(id: string, extraFlow?: Flow<StepExtras, SubStepExtras>): Flow<StepExtras, SubStepExtras> {
@@ -851,13 +851,50 @@ export class DjinnEngine<
   private validateTransition(session: Session, result: StepResult, extraFlow?: Flow<StepExtras, SubStepExtras>): void {
     assertJson(result);
     if (!validOutcome(result)) throw new Error('Invalid step result');
+    if (result.type === 'delegate') {
+      if (session.suspended.length >= 16) {
+        throw new Error('Maximum delegation depth exceeded');
+      }
+      const parentFlow = this.flow(session.active!.flow, extraFlow);
+      if (!own(parentFlow.steps, result.next)) {
+        throw new Error('Unknown delegation next step');
+      }
+      const targetFlowId = result.flow ?? session.active!.flow;
+      const targetFlow = this.flow(targetFlowId, extraFlow);
+      const targetStepId = result.step ?? targetFlow.initial;
+      if (!own(targetFlow.steps, targetStepId)) {
+        throw new Error('Unknown delegation target step');
+      }
+      return;
+    }
     const next = result.type === 'next' ? result.step : result.type === 'wait' ? result.resume : null;
     if (next !== null && !own(this.flow(session.active!.flow, extraFlow).steps, next)) {
       throw new Error('Unknown transition target');
     }
   }
 
-  private apply(session: Session, result: StepResult): void {
+  private apply(session: Session, result: StepResult, extraFlow?: Flow<StepExtras, SubStepExtras>): void {
+    if (result.type === 'delegate') {
+      const parent = session.active!;
+      const targetFlowId = result.flow ?? parent.flow;
+      const targetFlow = this.flow(targetFlowId, extraFlow);
+      const targetStepId = result.step ?? targetFlow.initial;
+      parent.position = result.next;
+      parent.status = 'suspended';
+      parent.delegated = true;
+      session.suspended.push(parent);
+      session.active = this.frame(targetFlowId, targetStepId, extraFlow);
+      if (result.input !== undefined) session.input = structuredClone(result.input);
+      if (result.output !== undefined) session.output = structuredClone(result.output);
+      this.logs.emit('info', 'flow.delegated', {
+        fromFlow: parent.flow,
+        nextStep: result.next,
+        toFlow: targetFlowId,
+        toStep: targetStepId,
+        depth: session.suspended.length,
+      });
+      return;
+    }
     session.active!.position = result.type === 'complete' ? null : result.type === 'wait' ? result.resume : result.step;
     if (result.output !== undefined) session.output = structuredClone(result.output);
     if (result.type === 'wait') session.status = 'waiting';
@@ -875,13 +912,30 @@ export class DjinnEngine<
     let count = 0;
     while (session.active) {
       if (session.active.position === null) {
-        const completedFlowId = session.active.flow;
-        session.active.status = 'completed';
-        this.logs.emit('info', 'flow.completed', { flowId: session.active.flow, steps: session.active.history.length });
-        session.archive.push(session.active);
+        const completedFrame = session.active;
+        const completedFlowId = completedFrame.flow;
+        const lastCompleted = completedFrame.history.at(-1);
+        const delegatedReturnValue = lastCompleted?.transition && 'result' in lastCompleted.transition && lastCompleted.transition.result !== undefined
+          ? lastCompleted.result
+          : session.output;
+        completedFrame.status = 'completed';
+        this.logs.emit('info', 'flow.completed', { flowId: completedFlowId, steps: completedFrame.history.length });
+        session.archive.push(completedFrame);
         session.active = session.suspended.pop() ?? null;
         if (session.active) {
           session.active.status = 'active';
+          if (session.active.delegated === true) {
+            delete session.active.delegated;
+            session.input = structuredClone(delegatedReturnValue);
+            session.phase = 'execution';
+            this.logs.emit('info', 'flow.delegation.returned', {
+              flowId: session.active.flow,
+              stepId: session.active.position,
+              fromFlow: completedFlowId,
+            });
+            await this.save(session);
+            continue;
+          }
           this.logs.emit('info', 'flow.resumed', { flowId: session.active.flow, stepId: session.active.position, interruptedBy: completedFlowId });
           const resumedFrame = session.active;
           const resumedStep = resumedFrame.position ? this.flow(resumedFrame.flow, extraFlow).steps[resumedFrame.position] : undefined;
@@ -959,7 +1013,7 @@ export class DjinnEngine<
       record.result = structuredClone(result.result ?? null);
       record.transition = structuredClone(result);
       if (frame.interruptedBy) delete frame.interruptedBy;
-      this.apply(session, result);
+      this.apply(session, result, extraFlow);
       await this.save(session);
       this.logs.emit('info', 'step.completed', { ...stepData, transition: result.type, nextStep: frame.position, durationMs: Date.now() - started });
       if (result.type === 'wait') { session.phase = null; await this.save(session); return; }
@@ -1029,6 +1083,7 @@ export class DjinnEngine<
     } else {
       session.active = session.suspended.pop() ?? null;
       if (session.active) {
+        delete session.active.delegated;
         session.active.status = 'active';
         session.status = 'waiting';
       } else {

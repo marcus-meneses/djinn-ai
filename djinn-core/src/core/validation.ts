@@ -26,6 +26,7 @@ export function validateSession(value: unknown, id: string): asserts value is Se
     (frame.position === null || typeof frame.position === 'string') &&
     ['active', 'suspended', 'completed', 'terminated'].includes(frame.status) &&
     (frame.interruptedBy === undefined || (Array.isArray(frame.interruptedBy) && frame.interruptedBy.every(item => typeof item === 'string'))) &&
+    (frame.delegated === undefined || typeof frame.delegated === 'boolean') &&
     Array.isArray(frame.history) && frame.history.every(r =>
       r && typeof r === 'object' && typeof r.id === 'string' && typeof r.step === 'string' && 'input' in r && 'result' in r &&
       ['running', 'completed', 'failed', 'retry'].includes(r.status) &&
@@ -59,6 +60,11 @@ export function validateSession(value: unknown, id: string): asserts value is Se
 export function validOutcome(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
   const r = value as Record<string, unknown>;
-  return r.type === 'complete' || (r.type === 'next' && typeof r.step === 'string') ||
-    (r.type === 'wait' && typeof r.resume === 'string');
+  return r.type === 'complete' ||
+    (r.type === 'next' && typeof r.step === 'string') ||
+    (r.type === 'wait' && typeof r.resume === 'string') ||
+    (r.type === 'delegate' &&
+      typeof r.next === 'string' &&
+      (r.flow === undefined || typeof r.flow === 'string') &&
+      (r.step === undefined || typeof r.step === 'string'));
 }

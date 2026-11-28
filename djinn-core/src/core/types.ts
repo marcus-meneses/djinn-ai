@@ -66,7 +66,8 @@ export type RuntimeAdapterFactory<
 export type StepResult =
   | { type: 'next'; step: string; result?: Json; output?: Json }
   | { type: 'wait'; resume: string; result?: Json; output?: Json }
-  | { type: 'complete'; result?: Json; output?: Json };
+  | { type: 'complete'; result?: Json; output?: Json }
+  | { type: 'delegate'; flow?: string; step?: string; next: string; input?: Json; result?: Json; output?: Json };
 
 export type ResumeResult =
   | { type: 'next'; step: string; output?: Json }
@@ -226,6 +227,8 @@ export interface Frame {
   status: 'active' | 'suspended' | 'completed' | 'terminated';
   /** Optional for compatibility with existing version-1 snapshots. */
   interruptedBy?: string[];
+  /** Set on suspended frames awaiting a delegated child frame (continues automatically without onResume). */
+  delegated?: boolean;
 }
 
 export interface Session {
