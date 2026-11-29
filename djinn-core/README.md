@@ -8,6 +8,7 @@ Zero-dependency, crash-safe conversational flow state-machine engine for Node.js
 - **Flow & step delegation** — `delegate({ flow?, step?, next, input? })` suspends the parent frame, runs the child flow/step across turns, and resumes `next` automatically with the child's `result`. Set `routable: false` on helper flows that should only be entered via `delegate()` or `execute()`.
 - **Transition helpers** — `next({ step, ... })`, `wait({ resume, instructions, ... })`, `complete({ output?, result? })`, `delegate({ ... })`, and `restart()`.
 - **Interruptions & hooks** — `interrupts: { target: 'suspend' | 'compensate' }`, `onResume`, `onClarify`, `onReselect`, `onCancel`.
+- **Event streaming** — `EventStream`, `.on(event, handler)` (with unsubscribe), `context.emit(event)`, and per-call `onEvent` isolated via `AsyncLocalStorage` without altering execution or persistence.
 - **Safe state & deadlines** — JSON-only `State`, hashed rotating continuation tokens, `JsonFileStore` (atomic replacement + exclusive locking), `InteractionDeadline` (`context.signal`), redacted `Diagnostics`/`Logger`, and optional Express middleware (`createMiddleware`).
 
 ## Commands

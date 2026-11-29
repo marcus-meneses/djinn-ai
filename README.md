@@ -8,10 +8,10 @@ Transactional, crash-safe conversational flow and tool-calling runtimes for Node
 
 | Package | Path | Runtime Dependencies | Highlights |
 | --- | --- | --- | --- |
-| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, `State`, `SessionStore`, `JsonFileStore`, `Logger`, `Step`, `SubStep`, `delegate()`, transition helpers (`next`, `wait`, `complete`, `delegate`, `restart`), `routable: false`, `context.signal`, optional Express middleware |
-| [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, per-instance rate limiting, `model.respond()`, `model.act()`, `Mcp` (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `Toolbox` |
-| [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `noul`, `choice`, `score`) |
-| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` bounded multi-turn tool-calling runner (works standalone or inside `Step`/`SubStep` with `context.model` + `context.signal`) |
+| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, `State`, `SessionStore`, `JsonFileStore`, `Logger`, `EventStream` (`.on()`), `Step`, `SubStep`, `delegate()`, transition helpers (`next`, `wait`, `complete`, `delegate`, `restart`), `routable: false`, `context.signal`, `context.emit`, optional Express middleware |
+| [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, per-instance rate limiting, SSE streaming via `.on()`, `model.respond()`, `model.act()`, `Mcp` (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `CodeTool` (in-process), `Toolbox` |
+| [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `noul`, `choice`, `score`), `.on()` streaming |
+| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` bounded multi-turn tool-calling runner (`maxTurns`, `maxToolResultBytes`, `.on()` live token/tool streaming; works standalone or inside `Step`/`SubStep`) |
 
 > Express is an optional peer dependency and is never required by the core runtimes.
 
@@ -22,6 +22,7 @@ Transactional, crash-safe conversational flow and tool-calling runtimes for Node
 - **Exclusive session serialization:** Operations on a session are serialized; `JsonFileStore` uses atomic file replacement (single-process Node.js).
 - **JSON-only state & redacted diagnostics:** `State` enforces JSON-compatible data with defensive cloning and closed-scope guards. Structured logs redact credentials and sensitive headers.
 - **Cooperative deadlines:** `interactionTimeoutMs` bounds model work and exposes `context.signal` (`AbortSignal`) to steps and substeps without abandoning in-flight side effects.
+- **Zero-ceremony streaming:** Register handlers once with `.on(event, handler)` (or pass per-call `onEvent` for HTTP SSE). Plain JSON HTTP calls are used by default; real SSE token streaming is enabled automatically on `respond()` and `act()` only when a `'text.delta'` or `'*'` listener is attached. Throwing listeners are isolated and never affect execution or token rotation.
 
 ## Quick Start — Flows (`@djinn-ai/llm`)
 
@@ -93,12 +94,12 @@ const turn2 = await djinn.interact({ input: 'Ada', token: turn1.token });
 
 Use `djinn.middleware()` to mount directly on an Express route, or `djinn.execute({ flow, input, sessionId? })` to run a flow programmatically without LLM routing.
 
-## MCP Client & Local Tooling (`@djinn-ai/llm`)
+## MCP Client, Code Tools & Local Tooling (`@djinn-ai/llm`)
 
-`@djinn-ai/llm` includes an HTTP MCP client (supporting both standard JSON-RPC and MCP Streamable HTTP with `text/event-stream` SSE responses, `initialize` handshake, `mcp-session-id`, and `close()`) alongside local stdio tools:
+`@djinn-ai/llm` includes an HTTP MCP client (supporting both standard JSON-RPC and MCP Streamable HTTP with `text/event-stream` SSE responses, `initialize` handshake, `mcp-session-id`, and `close()`), in-process `CodeTool` handlers, and local stdio `LocalTool` executables:
 
 ```ts
-import { GeminiModel, LocalTool, Mcp, Toolbox } from '@djinn-ai/llm';
+import { CodeTool, GeminiModel, LocalTool, Mcp, Toolbox } from '@djinn-ai/llm';
 
 // 1. Discover all tools exposed by an HTTP MCP server once into inner Tool instances.
 const deepwiki = await Mcp.provide({
@@ -106,33 +107,38 @@ const deepwiki = await Mcp.provide({
   prefix: 'dw_', // optional namespace prefix; preserves remote tool name
 });
 
-// 2. Register local stdio executables.
-const localTools = new LocalTool()
-  .register({
-    name: 'calculate_tip',
-    description: 'Calculate tip and total from bill and percentage.',
-    command: process.execPath,
-    args: ['./calc.mjs'],
-    inputSchema: {
-      type: 'object',
-      properties: { bill: { type: 'number' }, percent: { type: 'number' } },
-      required: ['bill', 'percent'],
-      additionalProperties: false,
-    },
-  })
-  .register({
-    name: 'debug_dump',
-    description: 'Internal diagnostic tool.',
-    command: 'echo',
-  });
+// 2. Register in-process JS/TS handlers with Ajv validation and timeout/AbortSignal support.
+const codeTools = new CodeTool().register({
+  name: 'calculate_tip',
+  description: 'Calculate tip and total from bill and percentage.',
+  inputSchema: {
+    type: 'object',
+    properties: { bill: { type: 'number' }, percent: { type: 'number' } },
+    required: ['bill', 'percent'],
+    additionalProperties: false,
+  },
+  handler: ({ bill, percent }) => {
+    const tip = Number(((Number(bill) * Number(percent)) / 100).toFixed(2));
+    return { tip, total: Number((Number(bill) + tip).toFixed(2)) };
+  },
+});
 
-// 3. Compose a least-privilege Toolbox using immutable .enable() / .disable() views.
+// 3. Register local stdio executables.
+const localTools = new LocalTool().register({
+  name: 'word_count',
+  description: 'Count words in text.',
+  command: process.execPath,
+  args: ['./word-count.mjs'],
+});
+
+// 4. Compose a least-privilege Toolbox using immutable .enable() / .disable() views.
 const toolbox = new Toolbox([
   deepwiki.enable(['dw_read_wiki_structure', 'dw_ask_question']),
-  localTools.disable(['debug_dump']),
+  codeTools,
+  localTools,
 ]);
 
-// 4. Propose an action with Ajv-validated arguments and execute through Toolbox.
+// 5. Propose an action with Ajv-validated arguments and execute through Toolbox.
 const model = new GeminiModel({
   model: 'gemini-2.5-flash',
   apiKey: process.env.LLM_API_KEY!,
@@ -153,6 +159,20 @@ await deepwiki.close();
 ```
 
 Inside a `DjinnLlm` step or substep, use `context.model.act({ instructions, input, toolbox })` and pass `{ signal: context.signal }` into `toolbox.call(name, args, { signal: context.signal })` to propagate `interactionTimeoutMs`.
+
+## Streaming (`.on()` & `EventStream`)
+
+Register listeners once on `DjinnLlm`, `DjinnDecision`, `LlmModel`, or `Agent`, then call `.interact()`, `.execute()`, `.run()`, and `.respond()` normally:
+
+```ts
+djinn.on('flow.selected', e => console.log('Flow:', e.flow));
+djinn.on('step.start', e => console.log('Step:', e.step));
+djinn.on('text.delta', e => process.stdout.write(e.text));
+
+const result = await djinn.interact({ input: 'Hello!' });
+```
+
+For multi-user HTTP SSE endpoints, pass per-call `onEvent` to `interact({ input, token, onEvent })` — `EventStream` isolates concurrent requests via `AsyncLocalStorage`.
 
 ## Decision Runtime (`@djinn-ai/decision`)
 

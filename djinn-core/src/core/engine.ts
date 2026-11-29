@@ -35,6 +35,7 @@ import { JsonFileStore } from '../storage/json.js';
 import { assertJson, validateId, validateSession, validOutcome } from './validation.js';
 import { Diagnostics } from './diagnostics.js';
 import { InteractionDeadline } from './deadline.js';
+import { EventStream, type StreamEvent, type StreamEventByType, type StreamEventType, type StreamHandler } from './stream.js';
 import { State } from './state.js';
 
 const hash = (token: string): string => createHash('sha256').update(token).digest('hex');
@@ -55,6 +56,7 @@ export class DjinnEngine<
   private readonly adapter: RuntimeAdapter<StepExtras, SubStepExtras>;
   readonly deadline: InteractionDeadline;
   readonly logs: Diagnostics;
+  readonly stream: EventStream;
 
   constructor(
     adapterOrFactory: RuntimeAdapter<StepExtras, SubStepExtras> | RuntimeAdapterFactory<StepExtras, SubStepExtras>,
@@ -66,8 +68,12 @@ export class DjinnEngine<
     }
     this.deadline = new InteractionDeadline();
     this.logs = new Diagnostics(options.logger, secrets);
+    if (options.stream !== undefined && !(options.stream instanceof EventStream)) {
+      throw new DjinnError('INVALID_CONFIGURATION', 'stream must be an EventStream instance', 400);
+    }
+    this.stream = options.stream ?? new EventStream();
     this.adapter = typeof adapterOrFactory === 'function'
-      ? adapterOrFactory({ deadline: this.deadline, logs: this.logs })
+      ? adapterOrFactory({ deadline: this.deadline, logs: this.logs, stream: this.stream })
       : adapterOrFactory;
     this.store = options.store ?? new JsonFileStore();
     this.interactionTimeoutMs = options.interactionTimeoutMs;
@@ -107,8 +113,14 @@ export class DjinnEngine<
     });
   }
 
+  on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;
+  on(type: '*', handler: StreamHandler): () => void;
+  on(type: StreamEventType | '*', handler: (event: never) => void): () => void {
+    return this.stream.on(type as '*', handler as StreamHandler);
+  }
+
   async interact(request: Interaction): Promise<InteractionResult> {
-    return this.logs.run({ interactionId: randomUUID() }, async () => {
+    return this.stream.run(request?.onEvent, () => this.logs.run({ interactionId: randomUUID() }, async () => {
       const started = Date.now();
       this.logs.emit('debug', 'interaction.received', { hasContinuation: typeof request?.token === 'string' });
       try {
@@ -123,7 +135,7 @@ export class DjinnEngine<
         });
         throw error;
       }
-    });
+    }));
   }
 
   private async interactInternal(request: Interaction): Promise<InteractionResult> {
@@ -175,7 +187,7 @@ export class DjinnEngine<
   }
 
   async execute(request: Execution<StepExtras, SubStepExtras>): Promise<ExecutionResult> {
-    return this.logs.run({ interactionId: randomUUID() }, async () => {
+    return this.stream.run(request?.onEvent, () => this.logs.run({ interactionId: randomUUID() }, async () => {
       const started = Date.now();
       this.logs.emit('debug', 'execution.received', { hasSessionId: typeof request?.sessionId === 'string' });
       try {
@@ -190,7 +202,7 @@ export class DjinnEngine<
         });
         throw error;
       }
-    });
+    }));
   }
 
   private async executeInternal(request: Execution<StepExtras, SubStepExtras>): Promise<ExecutionResult> {
@@ -477,15 +489,22 @@ export class DjinnEngine<
       return false;
     }
     if (decision.type === 'clarify') {
+      this.stream.emit({ type: 'flow.selected', flow: active, decision: 'clarify' });
       this.logs.emit('info', 'flow.clarification_required', { activeFlow: active });
       return this.handleClarify(session, 'clarification_required', 'Could you clarify what you would like to do?');
     }
     const selected = decision.type === 'flow' ? decision.flow : null;
     this.logs.emit('info', 'flow.selected', { selectedFlow: selected, activeFlow: active });
     if (decision.type === 'no_match' || (selected === null && active === null)) {
+      this.stream.emit({ type: 'flow.selected', flow: null, decision: 'no_match' });
       this.logs.emit('info', 'flow.no_match');
       return this.handleClarify(session, 'no_match', 'I could not match that request to an available task. Please clarify what you would like to do.');
     }
+    this.stream.emit({
+      type: 'flow.selected',
+      flow: selected ?? active,
+      decision: decision.type === 'flow' ? 'flow' : 'continue',
+    });
     if (selected && selected === active) {
       const activeFrame = session.active!;
       const activeStep = activeFrame.position ? this.flow(active).steps[activeFrame.position] : undefined;
@@ -639,7 +658,11 @@ export class DjinnEngine<
       track,
       logs: this.logs,
       deadline: this.deadline,
+      stream: this.stream,
     });
+    const emit = (event: StreamEvent): void => {
+      this.stream.emit(event);
+    };
     const liveState = new State(session.state, assertActive);
     const context = {
       sessionId: session.id,
@@ -650,6 +673,7 @@ export class DjinnEngine<
       conversation: this.boundConversation(session.conversation ?? []),
       interruptedBy: session.active!.interruptedBy ? [...session.active!.interruptedBy] : [],
       signal: this.deadline.signal,
+      emit,
       ...stepExtras,
       runSubStep: (step, input) => {
         const work = (async () => {
@@ -680,12 +704,14 @@ export class DjinnEngine<
                 track: trackChild,
                 logs: this.logs,
                 deadline: this.deadline,
+                stream: this.stream,
               });
               const result = await step.run({
                 sessionId: session.id,
                 executionId: record.id,
                 input: structuredClone(input),
                 signal: this.deadline.signal,
+                emit,
                 ...subExtras,
               });
               if (childTracked.size > 0) throw new DjinnError('UNAWAITED_MODEL_CALL', 'Substep returned with unfinished model calls');
@@ -745,6 +771,7 @@ export class DjinnEngine<
       track,
       logs: this.logs,
       deadline: this.deadline,
+      stream: this.stream,
     });
     const liveState = new State(session.state, assertActive);
     try {
@@ -955,6 +982,12 @@ export class DjinnEngine<
               stepId: session.active.position,
               fromFlow: completedFlowId,
             });
+            this.stream.emit({
+              type: 'delegate.end',
+              flow: session.active.flow,
+              step: session.active.position,
+              fromFlow: completedFlowId,
+            });
             await this.save(session);
             continue;
           }
@@ -1022,6 +1055,7 @@ export class DjinnEngine<
       const started = Date.now();
       const stepData = { flowId: frame.flow, stepId: record.step, executionId: record.id };
       this.logs.emit('debug', 'step.started', stepData);
+      this.stream.emit({ type: 'step.start', flow: frame.flow, step: record.step, executionId: record.id });
       let result: StepResult;
       try {
         result = await this.logs.run(stepData, () => this.withContext(session, record, context => step.onExecute(context), extraFlow));
@@ -1038,6 +1072,16 @@ export class DjinnEngine<
       this.apply(session, result, extraFlow);
       await this.save(session);
       this.logs.emit('info', 'step.completed', { ...stepData, transition: result.type, nextStep: frame.position, durationMs: Date.now() - started });
+      this.stream.emit({ type: 'step.end', flow: frame.flow, step: record.step, executionId: record.id, transition: result.type });
+      if (result.type === 'delegate' && session.active) {
+        this.stream.emit({
+          type: 'delegate.start',
+          fromFlow: frame.flow,
+          toFlow: session.active.flow,
+          toStep: session.active.position ?? '',
+          nextStep: result.next,
+        });
+      }
       if (result.type === 'wait') { session.phase = null; await this.save(session); return; }
     }
     session.phase = null;
@@ -1051,6 +1095,7 @@ export class DjinnEngine<
     interruptedBy: string | null = null,
   ): Promise<void> {
     this.logs.emit('info', 'compensation.started', { flowId: session.active!.flow, reason });
+    this.stream.emit({ type: 'rollback.start', flow: session.active!.flow, reason });
     for (const record of [...session.active!.history].reverse()) {
       if (record.status !== 'completed' || record.undo === 'completed') continue;
       if (this.deadline.expired) await this.fail(session, 'INTERACTION_TIMEOUT', 'recovery_required');
@@ -1096,6 +1141,7 @@ export class DjinnEngine<
       }
     }
     this.logs.emit('info', 'compensation.completed', { flowId: session.active!.flow, reason });
+    this.stream.emit({ type: 'rollback.end', flow: session.active!.flow, reason });
     session.active!.status = 'terminated';
     session.archive.push(session.active!);
     if (session.pending) {

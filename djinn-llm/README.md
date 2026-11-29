@@ -4,10 +4,10 @@ LLM-powered transactional flow runtime, Streamable HTTP MCP client, and local st
 
 ## Highlights
 
-- **Concrete provider models:** `OpenAIModel` and `GeminiModel` with per-instance `ModelRateLimiter`, Ajv-validated `respond(instructions, input, schema?)`, and tool-selection `act({ instructions, input, toolbox, requireTool? })`.
-- **Flow runtime (`DjinnLlm`):** unified `{ flows, model, store, state?, logger? }` constructor with intent extraction + permitted-flow routing, optional `step.instructions` (prepended when present), and required `wait.instructions`.
+- **Concrete provider models:** `OpenAIModel` and `GeminiModel` with per-instance `ModelRateLimiter`, Ajv-validated `respond(instructions, input, schema?)`, tool-selection `act({ instructions, input, toolbox, requireTool? })`, and automatic SSE token streaming via `.on('text.delta', ...)` (plain JSON HTTP calls when no text listener is attached).
+- **Flow runtime (`DjinnLlm`):** unified `{ flows, model, store, state?, logger?, stream? }` constructor with intent extraction + permitted-flow routing, `.on()` streaming, optional `step.instructions` (prepended when present), and required `wait.instructions`.
 - **MCP client (`Mcp` + `Tool`):** `await Mcp.provide({ url, apiKey?, headers?, timeoutMs?, prefix? })` discovers tools once via JSON-RPC `tools/list` (with Streamable HTTP `text/event-stream`, `initialize` handshake, `mcp-session-id`, and `await mcp.close()`).
-- **Local stdio tools (`LocalTool`) & `Toolbox`:** immutable `.enable(names)` / `.disable(names)` views on `Mcp` and `LocalTool` composed into `new Toolbox([...])` with Ajv argument validation and `AbortSignal` support.
+- **In-process (`CodeTool`) & local stdio (`LocalTool`) tools + `Toolbox`:** immutable `.enable(names)` / `.disable(names)` views on `Mcp`, `CodeTool`, and `LocalTool` composed into `new Toolbox([...])` with Ajv argument validation, timeouts, and `AbortSignal` support.
 
 ## Commands
 

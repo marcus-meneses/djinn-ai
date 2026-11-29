@@ -30,6 +30,8 @@ export interface ActOptions {
   toolbox: Toolbox;
   /** When true, forces the model to choose a tool instead of answering directly. */
   requireTool?: boolean;
+  /** Optional callback receiving live answer text deltas when the model answers directly. */
+  onDelta?: (text: string) => void;
 }
 
 export type ActResult =
@@ -39,6 +41,7 @@ export type ActResult =
 export interface ModelAccess {
   respond(instructions: string, input: Json): Promise<ModelResponse<string>>;
   respond<T extends Json>(instructions: string, input: Json, schema: ResponseSchema<T>): Promise<ModelResponse<T>>;
+  respondStream(instructions: string, input: Json, onDelta: (text: string) => void): Promise<ModelResponse<string>>;
   act(options: ActOptions): Promise<ModelResponse<ActResult>>;
 }
 

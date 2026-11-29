@@ -43,7 +43,7 @@ test('substeps share parent model access and diagnostics without independent exe
 
     async run(context) {
       childContext = context;
-      assert.deepEqual(Object.keys(context).sort(), ['executionId', 'input', 'model', 'sessionId', 'signal']);
+      assert.deepEqual(Object.keys(context).sort(), ['emit', 'executionId', 'input', 'model', 'sessionId', 'signal']);
       const res = await context.model.respond('Extract a name', context.input);
       assert.equal(res.ok, true);
       return { name: res.value };

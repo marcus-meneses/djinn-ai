@@ -12,6 +12,9 @@ import {
   type MiddlewareOptions,
   type RecoveryOptions,
   type RuntimeAdapter,
+  type StreamEventByType,
+  type StreamEventType,
+  type StreamHandler,
 } from '@djinn-ai/core';
 import { LlmModel, ModelError } from './model/client.js';
 import type { ActOptions, ActResult, DjinnLlmOptions, Execution, LlmExtras, ModelAccess, ModelResponse, ResponseSchema } from './types.js';
@@ -40,6 +43,12 @@ function createModelAccess(client: LlmModel, scope: AdapterScope): ModelAccess {
         : client.respond(guide(requestInstructions), value, schema, assertActive),
     ));
   }
+  function respondStream(requestInstructions: string, input: Json, onDelta: (text: string) => void): Promise<ModelResponse<string>> {
+    const value = prepare(input);
+    return track(logs.run<Promise<ModelResponse<string>>>({ executionId }, () =>
+      client.respondStream(guide(requestInstructions), value, onDelta, assertActive),
+    ));
+  }
   function act(options: ActOptions): Promise<ModelResponse<ActResult>> {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
       throw new DjinnError('INVALID_MODEL_REQUEST', 'Act options must be an object', 400);
@@ -54,6 +63,7 @@ function createModelAccess(client: LlmModel, scope: AdapterScope): ModelAccess {
   }
   return {
     respond,
+    respondStream,
     act,
   };
 }
@@ -67,8 +77,8 @@ export class DjinnLlm {
     }
     const model = options.model;
     this.engine = new DjinnEngine<LlmExtras, LlmExtras>(
-      ({ deadline, logs }): RuntimeAdapter<LlmExtras, LlmExtras> => {
-        model.bindRuntime(deadline, logs);
+      ({ deadline, logs, stream }): RuntimeAdapter<LlmExtras, LlmExtras> => {
+        model.bindRuntime(deadline, logs, stream);
         return {
           metadata: model.metadata,
           secrets: model.secrets,
@@ -90,6 +100,12 @@ export class DjinnLlm {
       options,
       model.secrets,
     );
+  }
+
+  on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;
+  on(type: '*', handler: StreamHandler): () => void;
+  on(type: StreamEventType | '*', handler: (event: never) => void): () => void {
+    return this.engine.on(type as '*', handler as StreamHandler);
   }
 
   interact(request: Interaction): Promise<InteractionResult> {

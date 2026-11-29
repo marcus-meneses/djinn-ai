@@ -5,6 +5,8 @@ export { Logger, ConsoleLogger, NoopLogger, toLogHandler } from './core/logger.j
 export { State } from './core/state.js';
 export type { StateData } from './core/state.js';
 export { InteractionDeadline } from './core/deadline.js';
+export { EventStream } from './core/stream.js';
+export type { StreamEvent, StreamEventType, StreamEventByType, StreamHandler } from './core/stream.js';
 export { assertJson, validateId, validateSession, validOutcome } from './core/validation.js';
 export { Step, SessionStore } from './core/types.js';
 export { SubStep } from './core/substep.js';

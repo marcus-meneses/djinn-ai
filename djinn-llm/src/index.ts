@@ -21,6 +21,7 @@ export {
   complete,
   delegate,
   restart,
+  EventStream,
 } from '@djinn-ai/core';
 export type {
   LlmModelOptions,
@@ -79,4 +80,8 @@ export type {
   MiddlewareResponse,
   MiddlewareOptions,
   MiddlewareNext,
+  StreamEvent,
+  StreamEventType,
+  StreamEventByType,
+  StreamHandler,
 } from '@djinn-ai/core';

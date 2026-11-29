@@ -1,4 +1,13 @@
-import { assertJson, DjinnError, type InteractionProblem, type Json } from '@djinn-ai/core';
+import {
+  assertJson,
+  DjinnError,
+  EventStream,
+  type InteractionProblem,
+  type Json,
+  type StreamEventByType,
+  type StreamEventType,
+  type StreamHandler,
+} from '@djinn-ai/core';
 import { LlmModel, Toolbox, type ModelAccess, type ToolCallResult } from '@djinn-ai/llm';
 
 const DEFAULT_MAX_TURNS = 6;
@@ -17,6 +26,8 @@ export interface AgentOptions {
   maxTurns?: number;
   /** Maximum UTF-8 byte size per tool result sent back in model toolHistory (default 24576 / 24 KiB). */
   maxToolResultBytes?: number;
+  /** Optional shared EventStream for registering out-of-band stream listeners. */
+  stream?: EventStream;
 }
 
 export interface AgentRunOptions {
@@ -25,6 +36,8 @@ export interface AgentRunOptions {
   signal?: AbortSignal;
   /** Optional per-run maxTurns override (1..50). */
   maxTurns?: number;
+  /** Optional out-of-band event listener (e.g., context.emit inside a Step or SubStep). */
+  onEvent?: StreamHandler;
 }
 
 export interface AgentTraceStep {
@@ -100,6 +113,7 @@ export class Agent {
   private readonly instructions: string;
   private readonly maxTurns: number;
   private readonly maxToolResultBytes: number;
+  private readonly stream: EventStream;
 
   constructor(options: AgentOptions) {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
@@ -117,11 +131,21 @@ export class Agent {
     if (typeof options.instructions !== 'string' || !options.instructions.trim()) {
       throw new DjinnError('INVALID_AGENT', 'Agent instructions must be a nonempty string', 400);
     }
+    if (options.stream !== undefined && !(options.stream instanceof EventStream)) {
+      throw new DjinnError('INVALID_AGENT', 'Agent stream must be an EventStream instance', 400);
+    }
     this.model = options.model;
     this.toolbox = options.toolbox;
     this.instructions = options.instructions.trim();
     this.maxTurns = validateMaxTurns(options.maxTurns, DEFAULT_MAX_TURNS);
     this.maxToolResultBytes = validateMaxToolResultBytes(options.maxToolResultBytes);
+    this.stream = options.stream ?? new EventStream();
+  }
+
+  on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;
+  on(type: '*', handler: StreamHandler): () => void;
+  on(type: StreamEventType | '*', handler: (event: never) => void): () => void {
+    return this.stream.on(type as '*', handler as StreamHandler);
   }
 
   async run(options: AgentRunOptions): Promise<AgentResult> {
@@ -134,67 +158,89 @@ export class Agent {
     const baseInput = structuredClone(options.input);
     const trace: AgentTraceStep[] = [];
 
-    for (let turn = 1; turn <= limit; turn++) {
-      if (signal?.aborted) {
-        return {
-          ok: false,
-          problem: { code: 'AGENT_ABORTED', message: 'The agent run was aborted.', statusCode: 499, retryable: false },
-          turns: turn - 1,
-          trace: structuredClone(trace),
-        };
-      }
+    return this.stream.run(options.onEvent, async () => {
+      for (let turn = 1; turn <= limit; turn++) {
+        if (signal?.aborted) {
+          return {
+            ok: false,
+            problem: { code: 'AGENT_ABORTED', message: 'The agent run was aborted.', statusCode: 499, retryable: false },
+            turns: turn - 1,
+            trace: structuredClone(trace),
+          };
+        }
 
-      const turnInput = buildTurnInput(baseInput, trace, this.maxToolResultBytes);
-      const action = await this.model.act({
-        instructions: this.instructions,
-        input: turnInput,
-        toolbox: this.toolbox,
-      });
+        this.stream.emit({ type: 'agent.turn.start', turn });
+        const turnInput = buildTurnInput(baseInput, trace, this.maxToolResultBytes);
+        const streamText = this.stream.hasTextListener;
+        let streamedThisTurn = false;
+        const action = await this.model.act({
+          instructions: this.instructions,
+          input: turnInput,
+          toolbox: this.toolbox,
+          ...(streamText
+            ? {
+                onDelta: text => {
+                  streamedThisTurn = true;
+                  this.stream.emit({ type: 'text.delta', text });
+                },
+              }
+            : {}),
+        });
 
-      if (!action.ok) {
-        return {
-          ok: false,
-          problem: action.problem,
-          turns: turn,
-          trace: structuredClone(trace),
-        };
-      }
-
-      if (action.value.type === 'answer') {
-        return {
-          ok: true,
-          value: {
-            content: action.value.content,
+        if (!action.ok) {
+          this.stream.emit({ type: 'agent.turn.end', turn });
+          return {
+            ok: false,
+            problem: action.problem,
             turns: turn,
             trace: structuredClone(trace),
-          },
-        };
+          };
+        }
+
+        if (action.value.type === 'answer') {
+          if (streamText && !streamedThisTurn) {
+            this.stream.emit({ type: 'text.delta', text: action.value.content });
+          }
+          this.stream.emit({ type: 'agent.turn.end', turn });
+          return {
+            ok: true,
+            value: {
+              content: action.value.content,
+              turns: turn,
+              trace: structuredClone(trace),
+            },
+          };
+        }
+
+        const { name, args } = action.value;
+        this.stream.emit({ type: 'agent.tool.start', turn, tool: name, args: structuredClone(args) });
+        const toolStarted = Date.now();
+        const callResult = await this.toolbox.call(name, args, signal ? { signal } : {});
+        this.stream.emit({ type: 'agent.tool.end', turn, tool: name, ok: callResult.ok, durationMs: Date.now() - toolStarted });
+        this.stream.emit({ type: 'agent.turn.end', turn });
+        trace.push({ turn, tool: name, args: structuredClone(args), result: structuredClone(callResult) });
+
+        if (signal?.aborted) {
+          return {
+            ok: false,
+            problem: { code: 'AGENT_ABORTED', message: 'The agent run was aborted.', statusCode: 499, retryable: false },
+            turns: turn,
+            trace: structuredClone(trace),
+          };
+        }
       }
 
-      const { name, args } = action.value;
-      const callResult = await this.toolbox.call(name, args, signal ? { signal } : {});
-      trace.push({ turn, tool: name, args: structuredClone(args), result: structuredClone(callResult) });
-
-      if (signal?.aborted) {
-        return {
-          ok: false,
-          problem: { code: 'AGENT_ABORTED', message: 'The agent run was aborted.', statusCode: 499, retryable: false },
-          turns: turn,
-          trace: structuredClone(trace),
-        };
-      }
-    }
-
-    return {
-      ok: false,
-      problem: {
-        code: 'AGENT_MAX_TURNS',
-        message: 'The agent reached its maximum number of turns without completing.',
-        statusCode: 502,
-        retryable: false,
-      },
-      turns: limit,
-      trace: structuredClone(trace),
-    };
+      return {
+        ok: false,
+        problem: {
+          code: 'AGENT_MAX_TURNS',
+          message: 'The agent reached its maximum number of turns without completing.',
+          statusCode: 502,
+          retryable: false,
+        },
+        turns: limit,
+        trace: structuredClone(trace),
+      };
+    });
   }
 }

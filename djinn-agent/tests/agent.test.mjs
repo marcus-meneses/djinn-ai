@@ -270,3 +270,161 @@ test('Agent truncates oversized tool results in model toolHistory to 24 KiB by d
   assert.ok(sentResult.originalBytes > 40_000);
   assert.ok(Buffer.byteLength(sentResult.preview, 'utf8') <= 24 * 1024);
 });
+
+test('Agent.on() emits turn, tool, and text.delta events during normal run() and ignores throwing listeners', async () => {
+  const toolbox = await createTools();
+  const makeModel = () => {
+    const replies = [
+      { choices: [{ message: { tool_calls: [{ type: 'function', function: { name: 'get_repo_topics', arguments: '{"repo":"expressjs/express"}' } }] } }] },
+      { choices: [{ message: { content: 'Found topics: routing, middleware.' } }] },
+    ];
+    return new OpenAIModel({
+      model: 'gpt-test',
+      baseURL: 'https://openai.test/v1',
+      rateLimit: false,
+      fetch: async () => Response.json(replies.shift()),
+    });
+  };
+
+  const agent = new Agent({ model: makeModel(), toolbox, instructions: 'Look up topics.' });
+  const events = [];
+  const tools = [];
+  agent.on('*', event => events.push(event.type));
+  agent.on('agent.tool.start', e => tools.push(`start:${e.tool}`));
+  agent.on('agent.tool.end', e => tools.push(`end:${e.tool}:${e.ok}`));
+  agent.on('text.delta', () => {
+    throw new Error('listener boom');
+  });
+
+  const result = await agent.run({ input: 'Topics for express?' });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.value.content, 'Found topics: routing, middleware.');
+  assert.deepEqual(events, [
+    'agent.turn.start',
+    'agent.tool.start',
+    'agent.tool.end',
+    'agent.turn.end',
+    'agent.turn.start',
+    'text.delta',
+    'agent.turn.end',
+  ]);
+  assert.deepEqual(tools, ['start:get_repo_topics', 'end:get_repo_topics:true']);
+});
+
+test('Agent forwards stream events through DjinnLlm.on() via context.emit during normal interact()', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'djinn-agent-stream-step-'));
+  try {
+    const toolbox = await createTools();
+    let actCalls = 0;
+    const model = new OpenAIModel({
+      model: 'gpt-test',
+      baseURL: 'https://openai.test/v1',
+      rateLimit: false,
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        if (!body.tools) {
+          return Response.json({ choices: [{ message: { content: 'research repo' } }] });
+        }
+        if (body.tools.some(t => t.function.name === 'select_research')) {
+          return Response.json({ choices: [{ message: { tool_calls: [{ type: 'function', function: { name: 'select_research', arguments: '{}' } }] } }] });
+        }
+        actCalls++;
+        if (actCalls === 1) {
+          return Response.json({ choices: [{ message: { tool_calls: [{ type: 'function', function: { name: 'read_topic', arguments: '{"topic":"routing"}' } }] } }] });
+        }
+        return Response.json({ choices: [{ message: { content: 'Streamed agent answer.' } }] });
+      },
+    });
+
+    const flow = {
+      id: 'research',
+      description: 'Research repo',
+      initial: 'run_agent',
+      steps: {
+        run_agent: {
+          async onExecute(context) {
+            const agent = new Agent({ model: context.model, toolbox, instructions: 'Answer.' });
+            const outcome = await agent.run({
+              input: context.input,
+              signal: context.signal,
+              onEvent: context.emit,
+            });
+            assert.equal(outcome.ok, true);
+            return complete({ output: outcome.value.content });
+          },
+          onUndo() {},
+        },
+      },
+    };
+
+    const runtime = new DjinnLlm({ flows: [flow], model, store: new JsonFileStore(dir) });
+    const events = [];
+    runtime.on('*', event => events.push(event.type));
+
+    const result = await runtime.interact({ input: 'Routing?' });
+
+    assert.equal(result.status, 'completed');
+    assert.equal(result.output, 'Streamed agent answer.');
+    assert.deepEqual(events, [
+      'flow.selected',
+      'step.start',
+      'agent.turn.start',
+      'agent.tool.start',
+      'agent.tool.end',
+      'agent.turn.end',
+      'agent.turn.start',
+      'text.delta',
+      'agent.turn.end',
+      'step.end',
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Agent.on("text.delta") streams real incremental SSE token chunks from model.act()', async () => {
+  const toolbox = await createTools();
+  const encoder = new TextEncoder();
+  const sse = chunks => new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const c of chunks) controller.enqueue(encoder.encode(c));
+        controller.close();
+      },
+    }),
+    { status: 200, headers: { 'content-type': 'text/event-stream' } },
+  );
+
+  let turn = 0;
+  const model = new OpenAIModel({
+    model: 'gpt-test',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async (_url, init) => {
+      assert.equal(JSON.parse(init.body).stream, true);
+      turn++;
+      if (turn === 1) {
+        return sse([
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"type":"function","function":{"name":"get_repo_topics","arguments":"{\\"repo\\":\\"expressjs/express\\"}"}}]}}]}\n\n',
+          'data: [DONE]\n\n',
+        ]);
+      }
+      return sse([
+        'data: {"choices":[{"delta":{"content":"Express "}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"has "}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"routing."}}]}\n\n',
+        'data: [DONE]\n\n',
+      ]);
+    },
+  });
+
+  const agent = new Agent({ model, toolbox, instructions: 'Answer.' });
+  const deltas = [];
+  agent.on('text.delta', e => deltas.push(e.text));
+
+  const res = await agent.run({ input: 'Topics?' });
+  assert.equal(res.ok, true);
+  assert.equal(res.value.content, 'Express has routing.');
+  assert.deepEqual(deltas, ['Express ', 'has ', 'routing.']);
+});

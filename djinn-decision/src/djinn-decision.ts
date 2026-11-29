@@ -12,6 +12,9 @@ import {
   type RoutingDecision,
   type RoutingSelectionInput,
   type RuntimeAdapter,
+  type StreamEventByType,
+  type StreamEventType,
+  type StreamHandler,
 } from '@djinn-ai/core';
 import { DecisionModel } from './client.js';
 import type { DecisionAccess, DecisionExtras, DjinnDecisionOptions, Execution } from './types.js';
@@ -147,6 +150,12 @@ export class DjinnDecision {
       options,
       model.secrets,
     );
+  }
+
+  on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;
+  on(type: '*', handler: StreamHandler): () => void;
+  on(type: StreamEventType | '*', handler: (event: never) => void): () => void {
+    return this.engine.on(type as '*', handler as StreamHandler);
   }
 
   interact(request: Interaction): Promise<InteractionResult> {

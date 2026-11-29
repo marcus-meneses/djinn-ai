@@ -3,6 +3,7 @@ import type { Diagnostics } from './diagnostics.js';
 import type { InteractionDeadline } from './deadline.js';
 import type { LoggerInput } from './logger.js';
 import type { State, StateData } from './state.js';
+import type { EventStream, StreamEvent, StreamHandler } from './stream.js';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /** Recent completed interaction text, separate from execution/compensation history. */
@@ -38,6 +39,7 @@ export interface AdapterScope {
   readonly track: <T>(work: Promise<T>) => Promise<T>;
   readonly logs: Diagnostics;
   readonly deadline: InteractionDeadline;
+  readonly stream: EventStream;
 }
 
 export interface RuntimeAdapter<
@@ -61,7 +63,7 @@ export interface RuntimeAdapter<
 export type RuntimeAdapterFactory<
   StepExtras extends Record<string, unknown> = Record<string, never>,
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
-> = (deps: { deadline: InteractionDeadline; logs: Diagnostics }) => RuntimeAdapter<StepExtras, SubStepExtras>;
+> = (deps: { deadline: InteractionDeadline; logs: Diagnostics; stream: EventStream }) => RuntimeAdapter<StepExtras, SubStepExtras>;
 
 export type StepResult =
   | { type: 'next'; step: string; result?: Json; output?: Json }
@@ -148,6 +150,8 @@ export interface BaseSubStepContext<Input extends Json = Json> {
   readonly input: Input;
   /** Cooperative AbortSignal bound to the active interaction deadline. */
   readonly signal: AbortSignal;
+  /** Emits an out-of-band stream event (or passes through as onEvent to nested agents). */
+  readonly emit: (event: StreamEvent) => void;
 }
 
 export type SubStepContext<
@@ -167,6 +171,8 @@ export interface BaseStepContext<SubStepExtras extends Record<string, unknown> =
   readonly interruptedBy: readonly string[];
   /** Cooperative AbortSignal bound to the active interaction deadline. */
   readonly signal: AbortSignal;
+  /** Emits an out-of-band stream event (or passes through as onEvent to nested agents). */
+  readonly emit: (event: StreamEvent) => void;
   /** Await local work inside this invocation. Its context is never persisted. */
   runSubStep<Input extends Json, Result extends Json>(
     step: SubStep<Input, Result, SubStepExtras>,
@@ -267,6 +273,8 @@ export abstract class SessionStore {
 export interface Interaction {
   input: Json;
   token?: string;
+  /** Optional out-of-band event listener for streaming progress and text deltas. */
+  onEvent?: StreamHandler;
 }
 
 export interface Execution<
@@ -276,6 +284,8 @@ export interface Execution<
   flow: string | Flow<StepExtras, SubStepExtras>;
   input?: Json;
   sessionId?: string;
+  /** Optional out-of-band event listener for streaming progress and text deltas. */
+  onEvent?: StreamHandler;
 }
 
 export interface ExecutionResult {
@@ -313,6 +323,8 @@ export interface DjinnEngineOptions<
   flows: readonly Flow<StepExtras, SubStepExtras>[];
   /** Optional structured diagnostics. Payloads and credentials are always excluded and redacted. */
   logger?: LoggerInput;
+  /** Optional shared EventStream for registering out-of-band stream listeners. */
+  stream?: EventStream;
   store?: SessionStore;
   tokenTtlMs?: number;
   /** Optional cooperative budget for waits/HTTP and starting application operations. */
