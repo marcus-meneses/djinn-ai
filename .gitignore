@@ -25,6 +25,7 @@ test-results/
 # Caches, logs, temporary files, local examples, and OS/editor files
 examples/
 temporary/
+restart-agy.sh
 .cache/
 .npm/
 .gemini/
