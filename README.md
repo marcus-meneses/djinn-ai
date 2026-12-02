@@ -12,6 +12,7 @@ Transactional, crash-safe conversational flow and tool-calling runtimes for Node
 | [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, per-instance rate limiting, SSE streaming via `.on()`, `model.respond()`, `model.act()`, `Mcp` (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `CodeTool` (in-process), `Toolbox` |
 | [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `noul`, `choice`, `score`), `.on()` streaming |
 | [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` bounded multi-turn tool-calling runner (`maxTurns`, `maxToolResultBytes`, `.on()` live token/tool streaming; works standalone or inside `Step`/`SubStep`) |
+| [`@djinn-ai/rag`](djinn-rag/README.md) | `djinn-rag/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Rag` modular pipeline (`TextChunker`, `MarkdownChunker`, `OpenAIEmbeddingModel`, `GeminiEmbeddingModel`, `MemoryVectorStore`, `JsonVectorStore` with BM25 + RRF hybrid search, `HttpReranker`, `LlmReranker`, `rag.asTool()`) |
 
 > Express is an optional peer dependency and is never required by the core runtimes.
 

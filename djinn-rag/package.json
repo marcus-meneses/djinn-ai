@@ -1,0 +1,67 @@
+{
+  "name": "@djinn-ai/rag",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Modular RAG toolkit (chunking, embeddings, hybrid vector/BM25 retrieval, reranking, and generation) built on @djinn-ai/core and @djinn-ai/llm",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcus-meneses/djinn-ai.git",
+    "directory": "djinn-rag"
+  },
+  "homepage": "https://github.com/marcus-meneses/djinn-ai#readme",
+  "bugs": {
+    "url": "https://github.com/marcus-meneses/djinn-ai/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "sideEffects": false,
+  "keywords": [
+    "rag",
+    "retrieval",
+    "embeddings",
+    "reranking",
+    "bm25",
+    "vector-store",
+    "djinn",
+    "typescript"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean --target node20",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "pack:check": "npm run build && node tests/pack.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@djinn-ai/core": "^0.1.0",
+    "@djinn-ai/llm": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.0.0"
+  }
+}
