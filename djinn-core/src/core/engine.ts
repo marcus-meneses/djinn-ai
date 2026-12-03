@@ -171,16 +171,24 @@ export class DjinnEngine<
         };
       }
       const resumedCompensation = session.phase === 'compensation';
-      session.input = structuredClone(request.input);
+      const lastTransition = session.active?.history.at(-1)?.transition;
+      const isSensitiveWait = !resumedCompensation && session.status === 'waiting' && lastTransition?.type === 'wait' && lastTransition.sensitive === true;
+      session.input = isSensitiveWait ? '[redacted]' : structuredClone(request.input);
       session.token = null;
       session.status = 'processing';
-      session.phase = resumedCompensation ? 'compensation' : 'selection';
+      session.phase = resumedCompensation ? 'compensation' : isSensitiveWait ? 'execution' : 'selection';
       session.output = null;
       session.error = null;
       session.lastInteraction = { outcome: 'executed', error: null };
       // No model call or side effect occurs until consumption has been persisted.
       await this.save(session);
       this.logs.emit('info', request.token ? 'token.consumed' : 'session.created', { generation: session.generation });
+      if (isSensitiveWait) {
+        this.logs.emit('info', 'flow.selected', { selectedFlow: null, activeFlow: session.active?.flow ?? null, sensitive: true });
+        this.stream.emit({ type: 'flow.selected', flow: session.active?.flow ?? null, decision: 'continue' });
+        await this.runSteps(session, undefined, request.input);
+        return this.issue(session, true, '[redacted]');
+      }
       if (!resumedCompensation && !await this.select(session)) return this.issue(session, true, request.input);
       await this.runSteps(session);
       return this.issue(session, true, request.input);
@@ -639,6 +647,7 @@ export class DjinnEngine<
     record: ExecutionRecord,
     operation: (context: StepContext<StepExtras, SubStepExtras, StateSchema>) => T | Promise<T>,
     extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
+    inputOverride?: Json,
   ): Promise<T> {
     let active = true;
     const pending = new Set<Promise<unknown>>();
@@ -668,7 +677,7 @@ export class DjinnEngine<
     const context = {
       sessionId: session.id,
       executionId: record.id,
-      input: structuredClone(record.input),
+      input: structuredClone(inputOverride !== undefined ? inputOverride : record.input),
       state: liveState,
       history: structuredClone(session.active!.history.filter(item => item.status === 'completed')),
       conversation: this.boundConversation(session.conversation ?? []),
@@ -925,7 +934,7 @@ export class DjinnEngine<
       }
       return;
     }
-    if (result.type === 'wait') {
+    if (result.type === 'wait' && result.sensitive !== true) {
       if (typeof result.instructions !== 'string' || !result.instructions.trim()) {
         throw new Error('Wait transitions require nonempty instructions');
       }
@@ -974,7 +983,12 @@ export class DjinnEngine<
     if (result.type === 'wait') session.status = 'waiting';
   }
 
-  private async runSteps(session: Session, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): Promise<void> {
+  private async runSteps(
+    session: Session,
+    extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
+    transientInput?: Json,
+  ): Promise<void> {
+    let pendingTransientInput = transientInput;
     if (session.phase === 'compensation') {
       const reason = session.pending
         ? session.pending.flow === session.active?.flow
@@ -1081,9 +1095,11 @@ export class DjinnEngine<
       const stepData = { flowId: frame.flow, stepId: record.step, executionId: record.id };
       this.logs.emit('debug', 'step.started', stepData);
       this.stream.emit({ type: 'step.start', flow: frame.flow, step: record.step, executionId: record.id });
+      const stepInput = pendingTransientInput;
+      pendingTransientInput = undefined;
       let result: StepResult;
       try {
-        result = await this.logs.run(stepData, () => this.withContext(session, record, context => step.onExecute(context), extraFlow));
+        result = await this.logs.run(stepData, () => this.withContext(session, record, context => step.onExecute(context), extraFlow, stepInput));
         this.validateTransition(session, result, extraFlow);
         assertJson(session.state);
       } catch (error) {

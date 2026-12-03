@@ -11,6 +11,7 @@ test('Step.* and Flow.* helpers build exact plain transition objects without und
 
   assert.deepEqual(Step.wait({ resume: 'collect', instructions: 'Expect a name.' }), { type: 'wait', resume: 'collect', instructions: 'Expect a name.' });
   assert.deepEqual(Step.wait({ resume: 'collect', instructions: 'Expect a name.', output: 'Name?', result: { draft: true } }), { type: 'wait', resume: 'collect', instructions: 'Expect a name.', output: 'Name?', result: { draft: true } });
+  assert.deepEqual(Step.wait({ resume: 'verify_pin', sensitive: true, output: 'PIN?' }), { type: 'wait', resume: 'verify_pin', sensitive: true, output: 'PIN?' });
 
   assert.deepEqual(Flow.complete(), { type: 'complete' });
   assert.deepEqual(Flow.complete({ output: 'Done', result: { ok: true } }), { type: 'complete', output: 'Done', result: { ok: true } });
