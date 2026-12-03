@@ -339,6 +339,18 @@ export interface ExecutionResult {
   result: Json;
 }
 
+export interface CreateSessionOptions<StateSchema extends StateSchemaRecord<StateSchema> = StateData> {
+  /** Optional initial state merged on top of the engine's default state template. */
+  state?: Partial<StateSchema> | State<StateSchema>;
+  /** Optional caller-supplied UUID session identifier; defaults to randomUUID(). */
+  sessionId?: string;
+}
+
+export interface CreateSessionResult {
+  sessionId: string;
+  token: string;
+}
+
 export type InteractionProblem = {
   code: string;
   message: string;

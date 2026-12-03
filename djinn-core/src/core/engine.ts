@@ -6,6 +6,8 @@ import type {
   ClarifyContext,
   ClarifyResult,
   ConversationMessage,
+  CreateSessionOptions,
+  CreateSessionResult,
   DjinnEngineOptions,
   Execution,
   ExecutionRecord,
@@ -282,6 +284,62 @@ export class DjinnEngine<
         output: structuredClone(session.output),
         result: structuredClone(lastRecord?.result ?? null),
       };
+    }));
+  }
+
+  /** Bootstraps a new idle session with optional pre-seeded state and returns its sessionId and continuation token without making model calls. */
+  async createSession(options: CreateSessionOptions<StateSchema> = {}): Promise<CreateSessionResult> {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      throw new DjinnError('INVALID_REQUEST', 'createSession options must be an object', 400);
+    }
+    if (options.sessionId !== undefined) {
+      if (typeof options.sessionId !== 'string') {
+        throw new DjinnError('INVALID_SESSION_ID', 'Invalid session identifier', 400);
+      }
+      validateId(options.sessionId);
+    }
+    let extraState: StateData = {};
+    if (options.state !== undefined) {
+      if (options.state instanceof State) {
+        extraState = options.state.toJSON();
+      } else {
+        const proto = options.state && typeof options.state === 'object' && !Array.isArray(options.state)
+          ? Object.getPrototypeOf(options.state)
+          : undefined;
+        if (proto !== Object.prototype && proto !== null) {
+          throw new DjinnError('INVALID_STATE', 'Session state must be a plain JSON object or State instance', 400);
+        }
+        assertJson(options.state);
+        extraState = structuredClone(options.state) as StateData;
+      }
+    }
+    const id = options.sessionId ?? randomUUID();
+    const mergedState: StateData = { ...this.initialState.toJSON(), ...extraState };
+    return this.logs.run({ sessionId: id }, () => this.store.exclusive(id, async () => {
+      const existing = await this.store.load(id);
+      if (existing) {
+        throw new DjinnError('SESSION_EXISTS', 'Session already exists', 409, id);
+      }
+      const token = `${id}.${randomBytes(32).toString('base64url')}`;
+      const session: Session = {
+        version: 1,
+        id,
+        state: mergedState,
+        input: null,
+        status: 'idle',
+        phase: null,
+        active: null,
+        suspended: [],
+        archive: [],
+        pending: null,
+        token: { hash: hash(token), expiresAt: Date.now() + this.ttl, generation: 1 },
+        generation: 1,
+        output: null,
+        error: null,
+      };
+      await this.save(session);
+      this.logs.emit('info', 'session.created', { generation: session.generation, bootstrapped: true });
+      return { sessionId: id, token };
     }));
   }
 

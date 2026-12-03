@@ -4,7 +4,7 @@ Zero-dependency, crash-safe conversational flow state-machine engine for Node.js
 
 ## Features
 
-- **`DjinnEngine`** — durable step execution, pre/post side-effect checkpoints, optional reverse `onUndo` compensation (defaults to a no-op for read-only/prompt steps), `recover()`, `rollback()`, and headless `execute()`.
+- **`DjinnEngine`** — durable step execution, pre/post side-effect checkpoints, optional reverse `onUndo` compensation (defaults to a no-op for read-only/prompt steps), `createSession()` (bootstrap pre-seeded sessions with zero model calls), `recover()`, `rollback()`, and headless `execute()`.
 - **Flow & step delegation** — `Flow.delegate({ flow?, step?, next, input? })` suspends the parent frame, runs the child flow/step across turns, and resumes `next` automatically with the child's `result`. Set `routable: false` on helper flows that should only be entered via `delegate()` or `execute()`.
 - **Transition helpers** — `Step.next({ step?, ... })` (omitting `step` advances sequentially through `flow.steps`), `Step.wait({ resume, instructions?, sensitive?, ... })` (`sensitive: true` bypasses routing and redacts input from persisted snapshots and conversation memory), `Flow.complete()`, `Flow.fail()` (clean business failure with automatic reverse `onUndo`), `Flow.delegate()`, and `Flow.restart()`.
 - **Interruptions & hooks** — `interrupts: { target: 'suspend' | 'compensate' }`, `onResume`, `onClarify`, `onReselect`, `onCancel`.
