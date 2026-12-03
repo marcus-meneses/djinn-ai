@@ -1,6 +1,6 @@
 # @djinn-ai
 
-Transactional, crash-safe conversational flow and tool-calling runtimes for Node.js and TypeScript.
+Transactional, crash-safe conversational flow, tool-calling, and MCP runtimes for Node.js and TypeScript.
 
 `djinn-ai` separates deterministic business state machines from LLM routing, structured responses, and external tool execution — keeping persistence, token rotation, locking, schema validation, rate limiting, and error normalization inside the harness.
 
@@ -8,20 +8,21 @@ Transactional, crash-safe conversational flow and tool-calling runtimes for Node
 
 | Package | Path | Runtime Dependencies | Highlights |
 | --- | --- | --- | --- |
-| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, `State`, `SessionStore`, `JsonFileStore`, `Logger`, `EventStream` (`.on()`), `Step`, `SubStep`, `delegate()`, transition helpers (`next`, `wait`, `complete`, `delegate`, `restart`), `routable: false`, `context.signal`, `context.emit`, optional Express middleware |
-| [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, per-instance rate limiting, SSE streaming via `.on()`, `model.respond()`, `model.act()`, `Mcp` (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `CodeTool` (in-process), `Toolbox` |
-| [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `noul`, `choice`, `score`), `.on()` streaming |
+| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, typed `State<Schema>`, `SessionStore`, `JsonFileStore`, `Logger`, `EventStream` (`.on()`), `Step` (optional `onUndo`), `SubStep`, `Step.*` & `Flow.*` transition helpers (`Step.next`, `Step.wait` with `sensitive: true`, `Flow.complete`, `Flow.fail`, `Flow.delegate`, `Flow.restart`), `routable: false`, `context.signal`, `context.emit`, optional Express middleware |
+| [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, per-instance rate limiting, SSE streaming via `.on()`, `model.respond()`, `model.eval()`, `model.rate()`, `model.act()`, `Mcp` client (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `CodeTool` (in-process), `Toolbox` |
+| [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `eval`, `noul`, `choice`, `score`), `.on()` streaming |
 | [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` bounded multi-turn tool-calling runner (`maxTurns`, `maxToolResultBytes`, `.on()` live token/tool streaming; works standalone or inside `Step`/`SubStep`) |
-| [`@djinn-ai/rag`](djinn-rag/README.md) | `djinn-rag/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Rag` modular pipeline (`TextChunker`, `MarkdownChunker`, `OpenAIEmbeddingModel`, `GeminiEmbeddingModel`, `MemoryVectorStore`, `JsonVectorStore` with BM25 + RRF hybrid search, `HttpReranker`, `LlmReranker`, `rag.asTool()`) |
+| [`@djinn-ai/mcp`](djinn-mcp/README.md) | `djinn-mcp/` | `@djinn-ai/core`, `@djinn-ai/llm` | `McpServer` framework-agnostic Streamable HTTP MCP server exposing any Djinn `Toolbox` via `middleware()` (Express/Connect/Polka), `nodeHandler()` (`node:http`), or `handle()` (Fastify/Koa/Hono) |
+| [`@djinn-ai/rag`](djinn-rag/README.md) *(workspace-private)* | `djinn-rag/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Rag` modular pipeline (`TextChunker`, `MarkdownChunker`, `OpenAIEmbeddingModel`, `GeminiEmbeddingModel`, `MemoryVectorStore`, `JsonVectorStore` with BM25 + RRF hybrid search, `HttpReranker`, `LlmReranker`, `rag.asTool()`) |
 
-> Express is an optional peer dependency and is never required by the core runtimes.
+> Express is an optional peer dependency and is never imported at runtime by any package.
 
 ## Core Guarantees
 
-- **Durable execution & crash recovery:** Step execution and compensation (`onUndo`) progress are checkpointed before and after side effects. Uncertain or failed external operations are never retried automatically; recovery is an explicit, trusted application operation (`recover()`, `rollback()`).
-- **Safe continuations:** Random opaque continuation tokens are hashed before persistence, consumed durably before work runs, and rotated on every accepted interaction.
+- **Durable execution & crash recovery:** Step execution and compensation (`onUndo`, optional for read-only/prompt steps) are checkpointed before and after side effects. Clean business failures (`Flow.fail()`) automatically compensate previously completed steps while keeping the session healthy. Uncertain or failed external operations are never retried automatically; recovery is an explicit, trusted application operation (`recover()`, `rollback()`).
+- **Safe continuations & sensitive input:** Random opaque continuation tokens are hashed before persistence, consumed durably before work runs, and rotated on every accepted interaction. Waiting steps marked `sensitive: true` bypass LLM routing and redact input from persisted snapshots and conversation memory.
 - **Exclusive session serialization:** Operations on a session are serialized; `JsonFileStore` uses atomic file replacement (single-process Node.js).
-- **JSON-only state & redacted diagnostics:** `State` enforces JSON-compatible data with defensive cloning and closed-scope guards. Structured logs redact credentials and sensitive headers.
+- **Typed JSON-only state & redacted diagnostics:** `State<Schema>` enforces compile-time schema keys and runtime JSON-compatibility with defensive cloning and closed-scope guards. Structured logs redact credentials and sensitive headers.
 - **Cooperative deadlines:** `interactionTimeoutMs` bounds model work and exposes `context.signal` (`AbortSignal`) to steps and substeps without abandoning in-flight side effects.
 - **Zero-ceremony streaming:** Register handlers once with `.on(event, handler)` (or pass per-call `onEvent` for HTTP SSE). Plain JSON HTTP calls are used by default; real SSE token streaming is enabled automatically on `respond()` and `act()` only when a `'text.delta'` or `'*'` listener is attached. Throwing listeners are isolated and never affect execution or token rotation.
 
@@ -31,13 +32,49 @@ Transactional, crash-safe conversational flow and tool-calling runtimes for Node
 import {
   ConsoleLogger,
   DjinnLlm,
+  Flow,
   JsonFileStore,
   OpenAIModel,
   State,
-  complete,
-  wait,
-  type Flow,
+  Step,
+  type StepContext,
 } from '@djinn-ai/llm';
+
+interface GreetingState {
+  name: string;
+}
+
+class AskNameStep extends Step<GreetingState> {
+  onExecute() {
+    return Step.wait({
+      resume: 'save_name',
+      instructions: 'Expect the user to reply with their personal name.',
+      output: 'What is your name?',
+    });
+  }
+}
+
+class SaveNameStep extends Step<GreetingState> {
+  async onExecute(context: StepContext<GreetingState>) {
+    const reply = await context.model.respond(
+      'Greet the user warmly by name.',
+      context.input,
+    );
+    if (!reply.ok) {
+      return Step.wait({
+        resume: 'save_name',
+        instructions: 'Expect the user to reply with their personal name.',
+        output: reply.problem.message,
+      });
+    }
+    context.state.set('name', String(context.input));
+    return Flow.complete({ output: reply.value });
+  }
+
+  onUndo({ state }: StepContext<GreetingState>) {
+    state.delete('name');
+  }
+}
 
 const model = new OpenAIModel({
   baseURL: process.env.LLM_BASE_URL!,
@@ -45,39 +82,13 @@ const model = new OpenAIModel({
   apiKey: process.env.LLM_API_KEY!,
 });
 
-const greetingFlow: Flow = {
+const greetingFlow: Flow<GreetingState> = {
   id: 'greet',
   description: 'Greet the user and remember their name.',
   initial: 'ask_name',
   steps: {
-    ask_name: {
-      onExecute: () => wait({
-        resume: 'save_name',
-        instructions: 'Expect the user to reply with their personal name.',
-        output: 'What is your name?',
-      }),
-      onUndo() {},
-    },
-    save_name: {
-      async onExecute(context) {
-        const reply = await context.model.respond(
-          'Greet the user warmly by name.',
-          context.input,
-        );
-        if (!reply.ok) {
-          return wait({
-            resume: 'save_name',
-            instructions: 'Expect the user to reply with their personal name.',
-            output: reply.problem.message,
-          });
-        }
-        context.state.set('name', context.input);
-        return complete({ output: reply.value });
-      },
-      onUndo({ state }) {
-        state.delete('name');
-      },
-    },
+    ask_name: new AskNameStep(),
+    save_name: new SaveNameStep(),
   },
 };
 
@@ -85,7 +96,7 @@ const djinn = new DjinnLlm({
   model,
   flows: [greetingFlow],
   store: new JsonFileStore('./.djinn'),
-  state: new State(),
+  state: new State<GreetingState>(),
   logger: new ConsoleLogger(),
 });
 
@@ -108,8 +119,8 @@ const deepwiki = await Mcp.provide({
   prefix: 'dw_', // optional namespace prefix; preserves remote tool name
 });
 
-// 2. Register in-process JS/TS handlers with Ajv validation and timeout/AbortSignal support.
-const codeTools = new CodeTool().register({
+// 2. Define an in-process JS/TS CodeTool with Ajv validation and timeout/AbortSignal support.
+const tipTool = new CodeTool({
   name: 'calculate_tip',
   description: 'Calculate tip and total from bill and percentage.',
   inputSchema: {
@@ -124,20 +135,17 @@ const codeTools = new CodeTool().register({
   },
 });
 
-// 3. Register local stdio executables.
-const localTools = new LocalTool().register({
+// 3. Define a local stdio executable LocalTool.
+const wordCountTool = new LocalTool({
   name: 'word_count',
   description: 'Count words in text.',
   command: process.execPath,
   args: ['./word-count.mjs'],
 });
 
-// 4. Compose a least-privilege Toolbox using immutable .enable() / .disable() views.
-const toolbox = new Toolbox([
-  deepwiki.enable(['dw_read_wiki_structure', 'dw_ask_question']),
-  codeTools,
-  localTools,
-]);
+// 4. Register tools & MCP servers into a Toolbox, then scope via immutable .enable() / .disable().
+const toolbox = new Toolbox([deepwiki, tipTool, wordCountTool])
+  .enable(['dw_read_wiki_structure', 'dw_ask_question', 'calculate_tip', 'word_count']);
 
 // 5. Propose an action with Ajv-validated arguments and execute through Toolbox.
 const model = new GeminiModel({
@@ -160,6 +168,31 @@ await deepwiki.close();
 ```
 
 Inside a `DjinnLlm` step or substep, use `context.model.act({ instructions, input, toolbox })` and pass `{ signal: context.signal }` into `toolbox.call(name, args, { signal: context.signal })` to propagate `interactionTimeoutMs`.
+
+## MCP Server (`@djinn-ai/mcp`)
+
+Expose any Djinn `Toolbox` as a stateless (or opt-in stateful via `requireSession: true`) Streamable HTTP MCP server on Express, Connect, Polka, `node:http`, or any custom router:
+
+```ts
+import express from 'express';
+import http from 'node:http';
+import { McpServer } from '@djinn-ai/mcp';
+
+const mcp = new McpServer({
+  name: 'my-tools-mcp',
+  toolbox,
+  cors: true,
+  authorize: (req) => req.headers['authorization'] === `Bearer ${process.env.MCP_API_KEY}`,
+});
+
+// Express / Connect / Polka (works with or without express.json()):
+const app = express();
+app.all('/mcp', mcp.middleware());
+app.listen(3000);
+
+// Or raw node:http (zero framework dependencies):
+http.createServer(mcp.nodeHandler()).listen(3001);
+```
 
 ## Streaming (`.on()` & `EventStream`)
 

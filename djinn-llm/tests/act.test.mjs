@@ -41,7 +41,7 @@ async function createSampleToolbox() {
       },
     }),
   });
-  const localTools = new LocalTool().register({
+  const readFile = new LocalTool({
     name: 'read_file',
     description: 'Read a local file',
     command: 'cat',
@@ -52,13 +52,11 @@ async function createSampleToolbox() {
       additionalProperties: false,
     },
   });
-  return { mcp, localTools, toolbox: new Toolbox([mcp.enable(['get_weather']), localTools]) };
+  return { mcp, readFile, toolbox: new Toolbox([mcp, readFile]).disable(['admin_reset']) };
 }
 
-test('Toolbox composes Mcp and LocalTool (including scoped instances), rejects raw Tool instances and duplicates, and has no enable/disable', async () => {
+test('Toolbox unpacks Mcp, registers individual tools, manages enable/disable scopes, and rejects duplicates', async () => {
   const { mcp, toolbox } = await createSampleToolbox();
-  assert.equal('enable' in toolbox, false);
-  assert.equal('disable' in toolbox, false);
   assert.equal(toolbox.has('get_weather'), true);
   assert.equal(toolbox.has('admin_reset'), false);
   assert.equal(toolbox.has('read_file'), true);
@@ -68,19 +66,17 @@ test('Toolbox composes Mcp and LocalTool (including scoped instances), rejects r
   assert.equal('apiKey' in toolbox.describe('get_weather'), false);
   assert.equal('command' in toolbox.describe('read_file'), false);
 
-  // Raw inner Tool instances cannot be passed directly to Toolbox — only via mcp.enable([...]).
-  assert.throws(
-    () => new Toolbox([mcp.get('get_weather')]),
-    (error) => error instanceof DjinnError && error.code === 'INVALID_TOOLBOX' && error.statusCode === 400,
-  );
+  // Individual MCP Tool instances can also be registered directly.
+  const singleToolBox = new Toolbox([mcp.get('get_weather')]);
+  assert.deepEqual(singleToolBox.list().map(t => t.name), ['get_weather']);
 
-  const colliding = new LocalTool().register({
+  const colliding = new LocalTool({
     name: 'get_weather',
     description: 'Duplicate name',
     command: 'echo',
   });
   assert.throws(
-    () => toolbox.use(colliding),
+    () => toolbox.register(colliding),
     (error) => error instanceof DjinnError && error.code === 'TOOL_EXISTS' && error.statusCode === 409,
   );
   assert.throws(
@@ -210,14 +206,14 @@ test('GeminiModel.act sanitizes schema for Gemini, validates args locally, and w
 });
 
 test('LlmModel.act rejects empty or non-Toolbox values up front as programming error', async () => {
-  const { mcp, localTools } = await createSampleToolbox();
+  const { mcp, readFile } = await createSampleToolbox();
   const model = new OpenAIModel({ model: 'gpt-test', baseURL: 'https://openai.test/v1', rateLimit: false });
   await assert.rejects(
     () => model.act({ instructions: 'Help', input: 'hi', toolbox: new Toolbox() }),
     (error) => error instanceof DjinnError && error.code === 'INVALID_TOOLBOX',
   );
   await assert.rejects(
-    () => model.act({ instructions: 'Help', input: 'hi', toolbox: [mcp.enable(['get_weather']), localTools] }),
+    () => model.act({ instructions: 'Help', input: 'hi', toolbox: [mcp, readFile] }),
     (error) => error instanceof DjinnError && error.code === 'INVALID_TOOLBOX',
   );
   await assert.rejects(

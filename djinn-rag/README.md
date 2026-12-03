@@ -1,5 +1,7 @@
 # `@djinn-ai/rag`
 
+> **Workspace-private package:** `@djinn-ai/rag` is currently marked `"private": true` in this monorepo and is not yet published to npm.
+
 Modular, zero-bloat RAG toolkit (chunking, embeddings, hybrid vector + BM25 retrieval, reranking, grounded generation, and `CodeTool` integration) built on `@djinn-ai/core` and `@djinn-ai/llm`.
 
 ## Features

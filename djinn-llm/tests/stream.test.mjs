@@ -170,7 +170,7 @@ test('DjinnLlm.on() automatically streams text.delta and workflow events during 
 test('OpenAIModel.act streams real SSE tool call fragments and real SSE answer deltas', async () => {
   const { CodeTool, Toolbox } = await import('../dist/index.js');
   const toolbox = new Toolbox([
-    new CodeTool().register({
+    new CodeTool({
       name: 'lookup',
       description: 'Lookup item',
       inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
@@ -220,7 +220,7 @@ test('OpenAIModel.act streams real SSE tool call fragments and real SSE answer d
 test('GeminiModel.act streams real SSE tool calls and real SSE answer deltas', async () => {
   const { CodeTool, Toolbox } = await import('../dist/index.js');
   const toolbox = new Toolbox([
-    new CodeTool().register({
+    new CodeTool({
       name: 'lookup',
       description: 'Lookup item',
       inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },

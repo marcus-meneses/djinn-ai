@@ -54,7 +54,7 @@ async function createTools() {
     },
   });
 
-  const local = new LocalTool().register({
+  const local = new LocalTool({
     name: 'word_count',
     description: 'Count words in text',
     command: process.execPath,
@@ -234,7 +234,7 @@ test('Agent truncates oversized tool results in model toolHistory to 24 KiB by d
   const hugePayload = 'x'.repeat(40_000);
   const { CodeTool } = await import('@djinn-ai/llm');
   const toolbox = new Toolbox([
-    new CodeTool().register({
+    new CodeTool({
       name: 'dump_wiki',
       description: 'Return a large document',
       handler: () => ({ text: hugePayload }),

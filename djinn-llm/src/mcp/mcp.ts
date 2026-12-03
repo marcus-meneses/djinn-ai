@@ -2,13 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { assertJson, DjinnError, type Json } from '@djinn-ai/core';
 import type { ValidateFunction } from 'ajv';
 import { responseContract } from '../model/response.js';
-import {
-  validateScopeNames,
-  type ToolAnnotations,
-  type ToolCallOptions,
-  type ToolCallResult,
-  type ToolDescription,
-  type ToolInputSchema,
+import type {
+  ToolAnnotations,
+  ToolCallOptions,
+  ToolCallResult,
+  ToolDescription,
+  ToolInputSchema,
 } from '../tools/types.js';
 
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
@@ -428,18 +427,6 @@ export class Mcp {
 
   list(): ToolDescription[] {
     return [...this.toolInstances.values()].map(tool => tool.describe());
-  }
-
-  enable(names: readonly string[]): Mcp {
-    const allowed = validateScopeNames(name => this.has(name), 'enable', names, 'MCP_TOOL_NOT_FOUND');
-    const filtered = [...this.records.values()].filter(record => allowed.has(record.name));
-    return new Mcp(MCP_TOKEN, this.config, filtered, this.sessionId);
-  }
-
-  disable(names: readonly string[]): Mcp {
-    const blocked = validateScopeNames(name => this.has(name), 'disable', names, 'MCP_TOOL_NOT_FOUND');
-    const filtered = [...this.records.values()].filter(record => !blocked.has(record.name));
-    return new Mcp(MCP_TOKEN, this.config, filtered, this.sessionId);
   }
 
   /** Terminates a stateful Streamable HTTP MCP session (HTTP DELETE with mcp-session-id), if active. */

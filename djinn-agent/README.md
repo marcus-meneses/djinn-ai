@@ -14,7 +14,7 @@ import { CodeTool, Mcp, OpenAIModel, Toolbox } from '@djinn-ai/llm';
 import { Agent } from '@djinn-ai/agent';
 
 const deepwiki = await Mcp.provide({ url: 'https://mcp.deepwiki.com/mcp' });
-const toolbox = new Toolbox([deepwiki.enable(['read_wiki_structure', 'ask_question'])]);
+const toolbox = new Toolbox([deepwiki]).enable(['read_wiki_structure', 'ask_question']);
 
 const agent = new Agent({
   model: new OpenAIModel({
@@ -50,9 +50,9 @@ async onExecute(context) {
     onEvent: context.emit,
   });
   if (!outcome.ok) {
-    return wait({ resume: 'retry', instructions: 'Ask user how to proceed.', output: outcome.problem.message });
+    return Step.wait({ resume: 'retry', instructions: 'Ask user how to proceed.', output: outcome.problem.message });
   }
-  return complete({ output: outcome.value.content, result: { turns: outcome.value.turns } });
+  return Flow.complete({ output: outcome.value.content, result: { turns: outcome.value.turns } });
 }
 ```
 
