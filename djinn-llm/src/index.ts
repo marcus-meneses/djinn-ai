@@ -47,8 +47,9 @@ export type {
   DjinnLlmOptions,
 } from './types.js';
 export type { McpOptions } from './mcp/mcp.js';
-export type { LocalToolRegistration } from './tools/local-tool.js';
-export type { CodeToolRegistration, CodeToolHandler, CodeToolContext } from './tools/code-tool.js';
+export type { LocalToolOptions, LocalToolRegistration } from './tools/local-tool.js';
+export type { CodeToolOptions, CodeToolRegistration, CodeToolHandler, CodeToolContext } from './tools/code-tool.js';
+export type { ToolboxEntry, RegisteredTool } from './tools/toolbox.js';
 export type { ToolDescription, ToolInputSchema, ToolAnnotations, ToolCallOptions, ToolCallResult } from './tools/types.js';
 export type {
   Json,

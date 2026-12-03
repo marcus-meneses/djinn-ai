@@ -92,53 +92,52 @@ test('Mcp.call and Tool.call send JSON-RPC tools/call with auth, validate args, 
 });
 
 test('LocalTool.call executes stdio process with JSON stdin/stdout, env, timeout, and AbortSignal', async () => {
-  const localTools = new LocalTool()
-    .register({
-      name: 'echo_upper',
-      description: 'Uppercase text from JSON stdin',
-      command: process.execPath,
-      args: ['-e', 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{const i=JSON.parse(d);process.stdout.write(JSON.stringify({out:i.text.toUpperCase(),tag:process.env.TOOL_TAG}));});'],
-      env: { TOOL_TAG: 'v1' },
-      inputSchema: {
-        type: 'object',
-        properties: { text: { type: 'string' } },
-        required: ['text'],
-        additionalProperties: false,
-      },
-    })
-    .register({
-      name: 'fail_exit',
-      description: 'Exit with non-zero code',
-      command: process.execPath,
-      args: ['-e', 'process.exit(2)'],
-    })
-    .register({
-      name: 'slow_tool',
-      description: 'Sleeps longer than timeout',
-      command: process.execPath,
-      args: ['-e', 'setTimeout(() => {}, 10_000)'],
-      timeoutMs: 60,
-    });
+  const echoUpper = new LocalTool({
+    name: 'echo_upper',
+    description: 'Uppercase text from JSON stdin',
+    command: process.execPath,
+    args: ['-e', 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{const i=JSON.parse(d);process.stdout.write(JSON.stringify({out:i.text.toUpperCase(),tag:process.env.TOOL_TAG}));});'],
+    env: { TOOL_TAG: 'v1' },
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+  });
+  const failExit = new LocalTool({
+    name: 'fail_exit',
+    description: 'Exit with non-zero code',
+    command: process.execPath,
+    args: ['-e', 'process.exit(2)'],
+  });
+  const slowTool = new LocalTool({
+    name: 'slow_tool',
+    description: 'Sleeps longer than timeout',
+    command: process.execPath,
+    args: ['-e', 'setTimeout(() => {}, 10_000)'],
+    timeoutMs: 60,
+  });
 
-  const ok = await localTools.call('echo_upper', { text: 'hello' });
+  const ok = await echoUpper.call({ text: 'hello' });
   assert.deepEqual(ok, { ok: true, value: { out: 'HELLO', tag: 'v1' } });
 
   await assert.rejects(
-    () => localTools.call('echo_upper', { wrong: true }),
+    () => echoUpper.call({ wrong: true }),
     (error) => error instanceof DjinnError && error.code === 'INVALID_TOOL_ARGUMENTS',
   );
 
-  const failed = await localTools.call('fail_exit');
+  const failed = await failExit.call();
   assert.equal(failed.ok, false);
   assert.equal(failed.problem.code, 'TOOL_EXECUTION_FAILED');
 
-  const timedOut = await localTools.call('slow_tool');
+  const timedOut = await slowTool.call();
   assert.equal(timedOut.ok, false);
   assert.equal(timedOut.problem.code, 'TOOL_TIMEOUT');
   assert.equal(timedOut.problem.retryable, true);
 
   const controller = new AbortController();
-  const pending = localTools.call('slow_tool', {}, { signal: controller.signal });
+  const pending = slowTool.call({}, { signal: controller.signal });
   setTimeout(() => controller.abort(), 15);
   const aborted = await pending;
   assert.equal(aborted.ok, false);
@@ -181,25 +180,21 @@ test('Toolbox.call dispatches transparently across scoped Mcp/LocalTool views an
     },
   });
 
-  const localTools = new LocalTool()
-    .register({
-      name: 'add_nums',
-      description: 'Add two numbers',
-      command: process.execPath,
-      args: ['-e', 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{const {a,b}=JSON.parse(d);process.stdout.write(JSON.stringify({sum:a+b}));});'],
-      inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'], additionalProperties: false },
-    })
-    .register({
-      name: 'dangerous_rm',
-      description: 'Remove files',
-      command: 'rm',
-    });
+  const addNums = new LocalTool({
+    name: 'add_nums',
+    description: 'Add two numbers',
+    command: process.execPath,
+    args: ['-e', 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{const {a,b}=JSON.parse(d);process.stdout.write(JSON.stringify({sum:a+b}));});'],
+    inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'], additionalProperties: false },
+  });
+  const dangerousRm = new LocalTool({
+    name: 'dangerous_rm',
+    description: 'Remove files',
+    command: 'rm',
+  });
 
-  const toolbox = new Toolbox([
-    github.enable(['get_issue']),
-    localTools.disable(['dangerous_rm']),
-    stripe,
-  ]);
+  const toolbox = new Toolbox([github, addNums, dangerousRm, stripe])
+    .disable(['delete_repo', 'dangerous_rm']);
 
   assert.deepEqual(toolbox.list().map(t => t.name), ['get_issue', 'add_nums', 'get_balance']);
   assert.equal(toolbox.has('delete_repo'), false);

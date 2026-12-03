@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Mcp, Tool, DjinnError } from '../dist/index.js';
+import { Mcp, Tool, Toolbox, DjinnError } from '../dist/index.js';
 
 function listResponse(tools, nextCursor) {
   return Response.json({
@@ -95,7 +95,7 @@ test('Mcp.provide discovers multiple tools (including pagination), creates Tool 
   assert.equal(requests.length, 2);
 });
 
-test('Mcp.enable and Mcp.disable return immutable scoped views and fail fast on unknown tools', async () => {
+test('Toolbox unpacks Mcp tools and manages immutable enable/disable scopes', async () => {
   const mcp = await Mcp.provide({
     url: 'https://mcp.example.com/rpc',
     fetch: async () => listResponse([
@@ -105,39 +105,45 @@ test('Mcp.enable and Mcp.disable return immutable scoped views and fail fast on 
     ]),
   });
 
-  const enabled = mcp.enable(['tool1', 'tool2']);
-  assert.ok(enabled instanceof Mcp);
+  // Mcp delegates scoping exclusively to Toolbox.
+  assert.equal('enable' in mcp, false);
+  assert.equal('disable' in mcp, false);
+
+  const box = new Toolbox([mcp]);
+
+  const enabled = box.enable(['tool1', 'tool2']);
+  assert.ok(enabled instanceof Toolbox);
   assert.deepEqual(enabled.list().map(t => t.name), ['tool1', 'tool2']);
   assert.equal(enabled.has('tool1'), true);
   assert.equal(enabled.has('tool3'), false);
   assert.throws(
     () => enabled.describe('tool3'),
-    error => error instanceof DjinnError && error.code === 'MCP_TOOL_NOT_FOUND' && error.statusCode === 404,
+    error => error instanceof DjinnError && error.code === 'TOOL_NOT_FOUND' && error.statusCode === 404,
   );
   await assert.rejects(
     () => enabled.call('tool3'),
-    error => error instanceof DjinnError && error.code === 'MCP_TOOL_NOT_FOUND' && error.statusCode === 404,
+    error => error instanceof DjinnError && error.code === 'TOOL_NOT_FOUND' && error.statusCode === 404,
   );
 
-  const disabled = mcp.disable(['tool3']);
-  assert.ok(disabled instanceof Mcp);
+  const disabled = box.disable(['tool3']);
+  assert.ok(disabled instanceof Toolbox);
   assert.deepEqual(disabled.list().map(t => t.name), ['tool1', 'tool2']);
   assert.equal(disabled.has('tool3'), false);
 
-  // Original Mcp instance was NOT mutated.
-  assert.deepEqual(mcp.list().map(t => t.name), ['tool1', 'tool2', 'tool3']);
+  // Original Toolbox was NOT mutated.
+  assert.deepEqual(box.list().map(t => t.name), ['tool1', 'tool2', 'tool3']);
 
   // Fail fast on unknown names or empty enable().
   assert.throws(
-    () => mcp.enable(['nonexistent']),
-    error => error instanceof DjinnError && error.code === 'MCP_TOOL_NOT_FOUND' && error.statusCode === 404,
+    () => box.enable(['nonexistent']),
+    error => error instanceof DjinnError && error.code === 'TOOL_NOT_FOUND' && error.statusCode === 404,
   );
   assert.throws(
-    () => mcp.disable(['nonexistent']),
-    error => error instanceof DjinnError && error.code === 'MCP_TOOL_NOT_FOUND' && error.statusCode === 404,
+    () => box.disable(['nonexistent']),
+    error => error instanceof DjinnError && error.code === 'TOOL_NOT_FOUND' && error.statusCode === 404,
   );
   assert.throws(
-    () => mcp.enable([]),
+    () => box.enable([]),
     error => error instanceof DjinnError && error.code === 'INVALID_TOOL_SCOPE' && error.statusCode === 400,
   );
 });

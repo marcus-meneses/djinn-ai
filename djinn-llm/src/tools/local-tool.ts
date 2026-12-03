@@ -2,13 +2,12 @@ import { spawn } from 'node:child_process';
 import { assertJson, DjinnError, type Json } from '@djinn-ai/core';
 import type { ValidateFunction } from 'ajv';
 import { responseContract } from '../model/response.js';
-import {
-  validateScopeNames,
-  type ToolAnnotations,
-  type ToolCallOptions,
-  type ToolCallResult,
-  type ToolDescription,
-  type ToolInputSchema,
+import type {
+  ToolAnnotations,
+  ToolCallOptions,
+  ToolCallResult,
+  ToolDescription,
+  ToolInputSchema,
 } from './types.js';
 
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
@@ -17,7 +16,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_STDOUT_BYTES = 2 * 1024 * 1024;
 const ANNOTATION_KEYS = new Set(['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']);
 
-export interface LocalToolRegistration {
+export interface LocalToolOptions {
   name: string;
   description: string;
   command: string;
@@ -29,18 +28,8 @@ export interface LocalToolRegistration {
   annotations?: ToolAnnotations;
 }
 
-interface StoredStdioTool {
-  name: string;
-  description: string;
-  command: string;
-  args: string[];
-  env?: Record<string, string>;
-  cwd?: string;
-  inputSchema: ToolInputSchema;
-  validateArgs: ValidateFunction<Record<string, Json>>;
-  timeoutMs: number;
-  annotations?: ToolAnnotations;
-}
+/** @deprecated Use LocalToolOptions instead. */
+export type LocalToolRegistration = LocalToolOptions;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -103,123 +92,90 @@ function problem(code: string, message: string, statusCode: number, retryable: b
   return { ok: false, problem: { code, message, statusCode, retryable } };
 }
 
-/** Registry and stdio process caller for local tool definitions. */
+/** Single local stdio executable tool with Ajv argument validation, timeout, and AbortSignal support. */
 export class LocalTool {
-  private readonly tools = new Map<string, StoredStdioTool>();
+  readonly name: string;
+  readonly description: string;
+  private readonly command: string;
+  private readonly args: string[];
+  private readonly env?: Record<string, string>;
+  private readonly cwd?: string;
+  private readonly schema: ToolInputSchema;
+  private readonly validateArgs: ValidateFunction<Record<string, Json>>;
+  private readonly timeoutMs: number;
+  private readonly toolAnnotations?: ToolAnnotations;
 
-  private static fromRecords(records: readonly StoredStdioTool[]): LocalTool {
-    const instance = new LocalTool();
-    for (const record of records) {
-      instance.tools.set(record.name, record);
+  constructor(options: LocalToolOptions) {
+    if (!isPlainObject(options)) {
+      throw new DjinnError('INVALID_TOOL', 'LocalTool options must be an object', 400);
     }
-    return instance;
-  }
-
-  register(tool: LocalToolRegistration): this {
-    if (!isPlainObject(tool)) {
-      throw new DjinnError('INVALID_TOOL', 'Tool registration must be an object', 400);
-    }
-    if (typeof tool.name !== 'string' || !TOOL_NAME.test(tool.name)) {
+    if (typeof options.name !== 'string' || !TOOL_NAME.test(options.name)) {
       throw new DjinnError('INVALID_TOOL', 'Tool name must be 1-64 characters of letters, digits, "_" or "-"', 400);
     }
-    if (this.tools.has(tool.name)) {
-      throw new DjinnError('TOOL_EXISTS', `Tool "${tool.name}" is already registered`, 409);
-    }
-    if (typeof tool.description !== 'string' || !tool.description.trim()) {
+    if (typeof options.description !== 'string' || !options.description.trim()) {
       throw new DjinnError('INVALID_TOOL', 'Tool description must be a nonempty string', 400);
     }
-    if (typeof tool.command !== 'string' || !tool.command.trim()) {
+    if (typeof options.command !== 'string' || !options.command.trim()) {
       throw new DjinnError('INVALID_TOOL', 'Tool command must be a nonempty string', 400);
     }
-    const args = validateArgs(tool.args);
-    const env = validateEnv(tool.env);
-    if (tool.cwd !== undefined && (typeof tool.cwd !== 'string' || !tool.cwd.trim())) {
+    const args = validateArgs(options.args);
+    const env = validateEnv(options.env);
+    if (options.cwd !== undefined && (typeof options.cwd !== 'string' || !options.cwd.trim())) {
       throw new DjinnError('INVALID_TOOL', 'Tool cwd must be a nonempty string', 400);
     }
-    const inputSchema = validateInputSchema(tool.inputSchema);
+    const inputSchema = validateInputSchema(options.inputSchema);
     const validateArgsFn = responseContract<Record<string, Json>>(inputSchema).validate;
-    if (tool.timeoutMs !== undefined && (!Number.isSafeInteger(tool.timeoutMs) || tool.timeoutMs <= 0 || tool.timeoutMs > MAX_TIMEOUT_MS)) {
+    if (
+      options.timeoutMs !== undefined &&
+      (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > MAX_TIMEOUT_MS)
+    ) {
       throw new DjinnError('INVALID_TOOL', 'Tool timeoutMs must be a positive integer up to 2147483647', 400);
     }
-    const annotations = validateAnnotations(tool.annotations);
+    const annotations = validateAnnotations(options.annotations);
 
-    this.tools.set(tool.name, {
-      name: tool.name,
-      description: tool.description.trim(),
-      command: tool.command.trim(),
-      args,
-      ...(env ? { env } : {}),
-      ...(tool.cwd !== undefined ? { cwd: tool.cwd.trim() } : {}),
-      inputSchema,
-      validateArgs: validateArgsFn,
-      timeoutMs: tool.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      ...(annotations ? { annotations } : {}),
-    });
-    return this;
+    this.name = options.name;
+    this.description = options.description.trim();
+    this.command = options.command.trim();
+    this.args = args;
+    if (env) this.env = env;
+    if (options.cwd !== undefined) this.cwd = options.cwd.trim();
+    this.schema = inputSchema;
+    this.validateArgs = validateArgsFn;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (annotations) this.toolAnnotations = annotations;
   }
 
-  has(name: string): boolean {
-    return typeof name === 'string' && this.tools.has(name);
+  get inputSchema(): ToolInputSchema {
+    return structuredClone(this.schema);
   }
 
-  describe(name: string): ToolDescription {
-    if (typeof name !== 'string' || !name) {
-      throw new DjinnError('TOOL_NOT_FOUND', 'Tool name must be a nonempty string', 404);
-    }
-    const tool = this.tools.get(name);
-    if (!tool) {
-      throw new DjinnError('TOOL_NOT_FOUND', `Unknown tool "${name}"`, 404);
-    }
+  get annotations(): ToolAnnotations | undefined {
+    return this.toolAnnotations ? structuredClone(this.toolAnnotations) : undefined;
+  }
+
+  describe(): ToolDescription {
     return {
-      name: tool.name,
-      description: tool.description,
-      inputSchema: structuredClone(tool.inputSchema),
-      ...(tool.annotations ? { annotations: structuredClone(tool.annotations) } : {}),
+      name: this.name,
+      description: this.description,
+      inputSchema: structuredClone(this.schema),
+      ...(this.toolAnnotations ? { annotations: structuredClone(this.toolAnnotations) } : {}),
     };
   }
 
-  list(): ToolDescription[] {
-    return [...this.tools.values()].map(tool => ({
-      name: tool.name,
-      description: tool.description,
-      inputSchema: structuredClone(tool.inputSchema),
-      ...(tool.annotations ? { annotations: structuredClone(tool.annotations) } : {}),
-    }));
-  }
-
-  enable(names: readonly string[]): LocalTool {
-    const allowed = validateScopeNames(name => this.has(name), 'enable', names, 'TOOL_NOT_FOUND');
-    const filtered = [...this.tools.values()].filter(record => allowed.has(record.name));
-    return LocalTool.fromRecords(filtered);
-  }
-
-  disable(names: readonly string[]): LocalTool {
-    const blocked = validateScopeNames(name => this.has(name), 'disable', names, 'TOOL_NOT_FOUND');
-    const filtered = [...this.tools.values()].filter(record => !blocked.has(record.name));
-    return LocalTool.fromRecords(filtered);
-  }
-
-  async call(name: string, args: Record<string, Json> = {}, options: ToolCallOptions = {}): Promise<ToolCallResult> {
-    if (typeof name !== 'string' || !name) {
-      throw new DjinnError('TOOL_NOT_FOUND', 'Tool name must be a nonempty string', 404);
-    }
-    const tool = this.tools.get(name);
-    if (!tool) {
-      throw new DjinnError('TOOL_NOT_FOUND', `Unknown tool "${name}"`, 404);
-    }
+  async call(args: Record<string, Json> = {}, options: ToolCallOptions = {}): Promise<ToolCallResult> {
     if (!isPlainObject(args)) {
       throw new DjinnError('INVALID_TOOL_ARGUMENTS', 'Tool arguments must be a plain JSON object', 400);
     }
     assertJson(args);
-    if (!tool.validateArgs(args)) {
-      throw new DjinnError('INVALID_TOOL_ARGUMENTS', `Arguments did not match inputSchema for tool "${name}"`, 400);
+    if (!this.validateArgs(args)) {
+      throw new DjinnError('INVALID_TOOL_ARGUMENTS', `Arguments did not match inputSchema for tool "${this.name}"`, 400);
     }
 
     const callerSignal = options.signal;
     if (callerSignal?.aborted) {
-      return problem('TOOL_ABORTED', `Tool "${name}" call was aborted.`, 499, false);
+      return problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false);
     }
-    const timeoutSignal = AbortSignal.timeout(tool.timeoutMs);
+    const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
     const signal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal;
 
     return new Promise<ToolCallResult>(resolve => {
@@ -236,14 +192,14 @@ export class LocalTool {
 
       let child;
       try {
-        child = spawn(tool.command, tool.args, {
-          ...(tool.cwd ? { cwd: tool.cwd } : {}),
-          env: tool.env ? { ...process.env, ...tool.env } : process.env,
+        child = spawn(this.command, this.args, {
+          ...(this.cwd ? { cwd: this.cwd } : {}),
+          env: this.env ? { ...process.env, ...this.env } : process.env,
           stdio: ['pipe', 'pipe', 'pipe'],
           signal,
         });
       } catch {
-        finish(problem('TOOL_SPAWN_ERROR', `Failed to start tool "${name}".`, 502, false));
+        finish(problem('TOOL_SPAWN_ERROR', `Failed to start tool "${this.name}".`, 502, false));
         return;
       }
 
@@ -260,26 +216,26 @@ export class LocalTool {
       child.stderr.resume();
 
       child.on('error', () => {
-        if (callerSignal?.aborted) finish(problem('TOOL_ABORTED', `Tool "${name}" call was aborted.`, 499, false));
-        else if (timeoutSignal.aborted) finish(problem('TOOL_TIMEOUT', `Tool "${name}" timed out.`, 504, true));
-        else finish(problem('TOOL_SPAWN_ERROR', `Failed to start tool "${name}".`, 502, false));
+        if (callerSignal?.aborted) finish(problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false));
+        else if (timeoutSignal.aborted) finish(problem('TOOL_TIMEOUT', `Tool "${this.name}" timed out.`, 504, true));
+        else finish(problem('TOOL_SPAWN_ERROR', `Failed to start tool "${this.name}".`, 502, false));
       });
 
       child.on('close', (code, termSignal) => {
         if (overflow) {
-          finish(problem('TOOL_OUTPUT_TOO_LARGE', `Tool "${name}" output exceeded the maximum allowed size.`, 502, false));
+          finish(problem('TOOL_OUTPUT_TOO_LARGE', `Tool "${this.name}" output exceeded the maximum allowed size.`, 502, false));
           return;
         }
         if (callerSignal?.aborted) {
-          finish(problem('TOOL_ABORTED', `Tool "${name}" call was aborted.`, 499, false));
+          finish(problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false));
           return;
         }
         if (timeoutSignal.aborted) {
-          finish(problem('TOOL_TIMEOUT', `Tool "${name}" timed out.`, 504, true));
+          finish(problem('TOOL_TIMEOUT', `Tool "${this.name}" timed out.`, 504, true));
           return;
         }
         if (code !== 0 || termSignal !== null) {
-          finish(problem('TOOL_EXECUTION_FAILED', `Tool "${name}" exited abnormally.`, 502, false));
+          finish(problem('TOOL_EXECUTION_FAILED', `Tool "${this.name}" exited abnormally.`, 502, false));
           return;
         }
 

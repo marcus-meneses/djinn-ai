@@ -239,7 +239,7 @@ export class Rag {
     const hybrid = options.hybrid !== false;
     const defaultFilter = options.filter ? structuredClone(options.filter) : undefined;
 
-    return new CodeTool().register({
+    return new CodeTool({
       name,
       description,
       timeoutMs: options.timeoutMs ?? 30_000,

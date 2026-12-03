@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CodeTool, DjinnError, OpenAIModel, Toolbox } from '../dist/index.js';
 
-test('CodeTool registers in-process handlers, describes safely, validates args, and returns cloned JSON', async () => {
-  const codeTools = new CodeTool().register({
+test('CodeTool defines a single in-process tool, describes safely, validates args, and returns cloned JSON', async () => {
+  const tipTool = new CodeTool({
     name: 'calculate_tip',
     description: '  Calculate tip and total  ',
     inputSchema: {
@@ -23,7 +23,10 @@ test('CodeTool registers in-process handlers, describes safely, validates args, 
     },
   });
 
-  const described = codeTools.describe('calculate_tip');
+  assert.equal(tipTool.name, 'calculate_tip');
+  assert.equal(tipTool.description, 'Calculate tip and total');
+
+  const described = tipTool.describe();
   assert.deepEqual(described, {
     name: 'calculate_tip',
     description: 'Calculate tip and total',
@@ -38,80 +41,78 @@ test('CodeTool registers in-process handlers, describes safely, validates args, 
   assert.equal('handler' in described, false);
   assert.equal('timeoutMs' in described, false);
 
-  const ok = await codeTools.call('calculate_tip', { bill: 80, percent: 15 });
+  const ok = await tipTool.call({ bill: 80, percent: 15 });
   assert.deepEqual(ok, { ok: true, value: { tip: 12, total: 92 } });
 
   await assert.rejects(
-    () => codeTools.call('calculate_tip', { bill: 'eighty', percent: 15 }),
+    () => tipTool.call({ bill: 'eighty', percent: 15 }),
     error => error instanceof DjinnError && error.code === 'INVALID_TOOL_ARGUMENTS' && error.statusCode === 400,
   );
 });
 
 test('CodeTool normalizes handler errors, non-JSON returns, timeouts, and AbortSignal without leaking secrets', async () => {
-  const codeTools = new CodeTool()
-    .register({
-      name: 'explode',
-      description: 'Throws a private error',
-      handler: () => { throw new Error('secret-db-password'); },
-    })
-    .register({
-      name: 'bad_json',
-      description: 'Returns non-JSON value',
-      handler: () => ({ fn: () => {} }),
-    })
-    .register({
-      name: 'slow',
-      description: 'Waits longer than timeout',
-      timeoutMs: 40,
-      handler: async (_args, { signal }) => new Promise((resolve, reject) => {
-        const timer = setTimeout(() => resolve('late'), 5_000);
-        timer.unref?.();
-        signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
-      }),
-    });
+  const explodeTool = new CodeTool({
+    name: 'explode',
+    description: 'Throws a private error',
+    handler: () => { throw new Error('secret-db-password'); },
+  });
+  const badJsonTool = new CodeTool({
+    name: 'bad_json',
+    description: 'Returns non-JSON value',
+    handler: () => ({ fn: () => {} }),
+  });
+  const slowTool = new CodeTool({
+    name: 'slow',
+    description: 'Waits longer than timeout',
+    timeoutMs: 40,
+    handler: async (_args, { signal }) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve('late'), 5_000);
+      timer.unref?.();
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+    }),
+  });
 
-  const failed = await codeTools.call('explode');
+  const failed = await explodeTool.call();
   assert.equal(failed.ok, false);
   assert.equal(failed.problem.code, 'TOOL_EXECUTION_FAILED');
   assert.ok(!JSON.stringify(failed).includes('secret-db-password'));
 
-  const invalidJson = await codeTools.call('bad_json');
+  const invalidJson = await badJsonTool.call();
   assert.equal(invalidJson.ok, false);
   assert.equal(invalidJson.problem.code, 'TOOL_RESPONSE_INVALID');
 
-  const timedOut = await codeTools.call('slow');
+  const timedOut = await slowTool.call();
   assert.equal(timedOut.ok, false);
   assert.equal(timedOut.problem.code, 'TOOL_TIMEOUT');
   assert.equal(timedOut.problem.retryable, true);
 
   const controller = new AbortController();
-  const pending = codeTools.call('slow', {}, { signal: controller.signal });
+  const pending = slowTool.call({}, { signal: controller.signal });
   setTimeout(() => controller.abort(), 10);
   const aborted = await pending;
   assert.equal(aborted.ok, false);
   assert.equal(aborted.problem.code, 'TOOL_ABORTED');
 });
 
-test('CodeTool supports immutable enable/disable views and composes into Toolbox with model.act()', async () => {
-  const codeTools = new CodeTool()
-    .register({
-      name: 'double',
-      description: 'Double a number',
-      inputSchema: { type: 'object', properties: { n: { type: 'number' } }, required: ['n'], additionalProperties: false },
-      handler: ({ n }) => ({ doubled: n * 2 }),
-    })
-    .register({
-      name: 'admin_wipe',
-      description: 'Wipe internal cache',
-      handler: () => ({ wiped: true }),
-    });
+test('CodeTool composes into Toolbox with immutable enable/disable scoping and pairs with model.act()', async () => {
+  const doubleTool = new CodeTool({
+    name: 'double',
+    description: 'Double a number',
+    inputSchema: { type: 'object', properties: { n: { type: 'number' } }, required: ['n'], additionalProperties: false },
+    handler: ({ n }) => ({ doubled: n * 2 }),
+  });
+  const wipeTool = new CodeTool({
+    name: 'admin_wipe',
+    description: 'Wipe internal cache',
+    handler: () => ({ wiped: true }),
+  });
 
-  const safe = codeTools.disable(['admin_wipe']);
-  assert.ok(safe instanceof CodeTool);
-  assert.deepEqual(safe.list().map(t => t.name), ['double']);
-  assert.deepEqual(codeTools.list().map(t => t.name), ['double', 'admin_wipe']);
+  const fullBox = new Toolbox([doubleTool, wipeTool]);
+  const safeBox = fullBox.disable(['admin_wipe']);
+  assert.ok(safeBox instanceof Toolbox);
+  assert.deepEqual(safeBox.list().map(t => t.name), ['double']);
+  assert.deepEqual(fullBox.list().map(t => t.name), ['double', 'admin_wipe']);
 
-  const toolbox = new Toolbox([safe]);
   const model = new OpenAIModel({
     model: 'gpt-test',
     baseURL: 'https://openai.test/v1',
@@ -121,33 +122,35 @@ test('CodeTool supports immutable enable/disable views and composes into Toolbox
     }),
   });
 
-  const action = await model.act({ instructions: 'Double 21.', input: '21', toolbox });
+  const action = await model.act({ instructions: 'Double 21.', input: '21', toolbox: safeBox });
   assert.equal(action.ok, true);
   assert.equal(action.value.type, 'tool');
 
-  const result = await toolbox.call(action.value.name, action.value.args);
+  const result = await safeBox.call(action.value.name, action.value.args);
   assert.deepEqual(result, { ok: true, value: { doubled: 42 } });
 
   await assert.rejects(
-    () => toolbox.call('admin_wipe'),
+    () => safeBox.call('admin_wipe'),
     error => error instanceof DjinnError && error.code === 'TOOL_NOT_FOUND' && error.statusCode === 404,
   );
 });
 
-test('CodeTool rejects duplicate names and invalid registrations', () => {
-  const codeTools = new CodeTool().register({ name: 'ping', description: 'Ping', handler: () => 'pong' });
+test('CodeTool rejects invalid options and Toolbox rejects duplicate names', () => {
+  const ping1 = new CodeTool({ name: 'ping', description: 'Ping', handler: () => 'pong' });
+  const ping2 = new CodeTool({ name: 'ping', description: 'Dup', handler: () => 'pong' });
   assert.throws(
-    () => codeTools.register({ name: 'ping', description: 'Dup', handler: () => 'pong' }),
+    () => new Toolbox([ping1, ping2]),
     error => error instanceof DjinnError && error.code === 'TOOL_EXISTS' && error.statusCode === 409,
   );
   for (const invalid of [
+    null,
     { name: 'bad name!', description: 'x', handler: () => null },
     { name: 'no_desc', description: ' ', handler: () => null },
     { name: 'no_fn', description: 'x', handler: 'not-a-fn' },
     { name: 'bad_timeout', description: 'x', handler: () => null, timeoutMs: 0 },
   ]) {
     assert.throws(
-      () => codeTools.register(invalid),
+      () => new CodeTool(invalid),
       error => error instanceof DjinnError && error.code === 'INVALID_TOOL' && error.statusCode === 400,
     );
   }

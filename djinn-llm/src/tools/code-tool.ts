@@ -1,13 +1,12 @@
 import { assertJson, DjinnError, type Json } from '@djinn-ai/core';
 import type { ValidateFunction } from 'ajv';
 import { responseContract } from '../model/response.js';
-import {
-  validateScopeNames,
-  type ToolAnnotations,
-  type ToolCallOptions,
-  type ToolCallResult,
-  type ToolDescription,
-  type ToolInputSchema,
+import type {
+  ToolAnnotations,
+  ToolCallOptions,
+  ToolCallResult,
+  ToolDescription,
+  ToolInputSchema,
 } from './types.js';
 
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
@@ -25,7 +24,7 @@ export type CodeToolHandler<
   TResult extends Json = Json,
 > = (args: TArgs, context: CodeToolContext) => TResult | Promise<TResult>;
 
-export interface CodeToolRegistration<
+export interface CodeToolOptions<
   TArgs extends Record<string, Json> = Record<string, Json>,
   TResult extends Json = Json,
 > {
@@ -37,15 +36,11 @@ export interface CodeToolRegistration<
   annotations?: ToolAnnotations;
 }
 
-interface StoredCodeTool {
-  name: string;
-  description: string;
-  handler: CodeToolHandler;
-  inputSchema: ToolInputSchema;
-  validateArgs: ValidateFunction<Record<string, Json>>;
-  timeoutMs: number;
-  annotations?: ToolAnnotations;
-}
+/** @deprecated Use CodeToolOptions instead. */
+export type CodeToolRegistration<
+  TArgs extends Record<string, Json> = Record<string, Json>,
+  TResult extends Json = Json,
+> = CodeToolOptions<TArgs, TResult>;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -85,120 +80,87 @@ function problem(code: string, message: string, statusCode: number, retryable: b
   return { ok: false, problem: { code, message, statusCode, retryable } };
 }
 
-/** Registry and runner for in-process TypeScript/JavaScript tool functions. */
-export class CodeTool {
-  private readonly tools = new Map<string, StoredCodeTool>();
+/** Single in-process TypeScript/JavaScript tool with Ajv argument validation, timeout, and AbortSignal support. */
+export class CodeTool<
+  TArgs extends Record<string, Json> = Record<string, Json>,
+  TResult extends Json = Json,
+> {
+  readonly name: string;
+  readonly description: string;
+  private readonly handler: CodeToolHandler;
+  private readonly schema: ToolInputSchema;
+  private readonly validateArgs: ValidateFunction<Record<string, Json>>;
+  private readonly timeoutMs: number;
+  private readonly toolAnnotations?: ToolAnnotations;
 
-  private static fromRecords(records: readonly StoredCodeTool[]): CodeTool {
-    const instance = new CodeTool();
-    for (const record of records) {
-      instance.tools.set(record.name, record);
+  constructor(options: CodeToolOptions<TArgs, TResult>) {
+    if (!isPlainObject(options)) {
+      throw new DjinnError('INVALID_TOOL', 'CodeTool options must be an object', 400);
     }
-    return instance;
-  }
-
-  register<TArgs extends Record<string, Json> = Record<string, Json>, TResult extends Json = Json>(
-    tool: CodeToolRegistration<TArgs, TResult>,
-  ): this {
-    if (!isPlainObject(tool)) {
-      throw new DjinnError('INVALID_TOOL', 'Tool registration must be an object', 400);
-    }
-    if (typeof tool.name !== 'string' || !TOOL_NAME.test(tool.name)) {
+    if (typeof options.name !== 'string' || !TOOL_NAME.test(options.name)) {
       throw new DjinnError('INVALID_TOOL', 'Tool name must be 1-64 characters of letters, digits, "_" or "-"', 400);
     }
-    if (this.tools.has(tool.name)) {
-      throw new DjinnError('TOOL_EXISTS', `Tool "${tool.name}" is already registered`, 409);
-    }
-    if (typeof tool.description !== 'string' || !tool.description.trim()) {
+    if (typeof options.description !== 'string' || !options.description.trim()) {
       throw new DjinnError('INVALID_TOOL', 'Tool description must be a nonempty string', 400);
     }
-    if (typeof tool.handler !== 'function') {
+    if (typeof options.handler !== 'function') {
       throw new DjinnError('INVALID_TOOL', 'Tool handler must be a function', 400);
     }
-    const inputSchema = validateInputSchema(tool.inputSchema);
+    const inputSchema = validateInputSchema(options.inputSchema);
     const validateArgs = responseContract<Record<string, Json>>(inputSchema).validate;
-    if (tool.timeoutMs !== undefined && (!Number.isSafeInteger(tool.timeoutMs) || tool.timeoutMs <= 0 || tool.timeoutMs > MAX_TIMEOUT_MS)) {
+    if (
+      options.timeoutMs !== undefined &&
+      (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > MAX_TIMEOUT_MS)
+    ) {
       throw new DjinnError('INVALID_TOOL', 'Tool timeoutMs must be a positive integer up to 2147483647', 400);
     }
-    const annotations = validateAnnotations(tool.annotations);
+    const annotations = validateAnnotations(options.annotations);
 
-    this.tools.set(tool.name, {
-      name: tool.name,
-      description: tool.description.trim(),
-      handler: tool.handler as unknown as CodeToolHandler,
-      inputSchema,
-      validateArgs,
-      timeoutMs: tool.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      ...(annotations ? { annotations } : {}),
-    });
-    return this;
+    this.name = options.name;
+    this.description = options.description.trim();
+    this.handler = options.handler as unknown as CodeToolHandler;
+    this.schema = inputSchema;
+    this.validateArgs = validateArgs;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (annotations) {
+      this.toolAnnotations = annotations;
+    }
   }
 
-  has(name: string): boolean {
-    return typeof name === 'string' && this.tools.has(name);
+  get inputSchema(): ToolInputSchema {
+    return structuredClone(this.schema);
   }
 
-  describe(name: string): ToolDescription {
-    if (typeof name !== 'string' || !name) {
-      throw new DjinnError('TOOL_NOT_FOUND', 'Tool name must be a nonempty string', 404);
-    }
-    const tool = this.tools.get(name);
-    if (!tool) {
-      throw new DjinnError('TOOL_NOT_FOUND', `Unknown tool "${name}"`, 404);
-    }
+  get annotations(): ToolAnnotations | undefined {
+    return this.toolAnnotations ? structuredClone(this.toolAnnotations) : undefined;
+  }
+
+  describe(): ToolDescription {
     return {
-      name: tool.name,
-      description: tool.description,
-      inputSchema: structuredClone(tool.inputSchema),
-      ...(tool.annotations ? { annotations: structuredClone(tool.annotations) } : {}),
+      name: this.name,
+      description: this.description,
+      inputSchema: structuredClone(this.schema),
+      ...(this.toolAnnotations ? { annotations: structuredClone(this.toolAnnotations) } : {}),
     };
   }
 
-  list(): ToolDescription[] {
-    return [...this.tools.values()].map(tool => ({
-      name: tool.name,
-      description: tool.description,
-      inputSchema: structuredClone(tool.inputSchema),
-      ...(tool.annotations ? { annotations: structuredClone(tool.annotations) } : {}),
-    }));
-  }
-
-  enable(names: readonly string[]): CodeTool {
-    const allowed = validateScopeNames(name => this.has(name), 'enable', names, 'TOOL_NOT_FOUND');
-    const filtered = [...this.tools.values()].filter(record => allowed.has(record.name));
-    return CodeTool.fromRecords(filtered);
-  }
-
-  disable(names: readonly string[]): CodeTool {
-    const blocked = validateScopeNames(name => this.has(name), 'disable', names, 'TOOL_NOT_FOUND');
-    const filtered = [...this.tools.values()].filter(record => !blocked.has(record.name));
-    return CodeTool.fromRecords(filtered);
-  }
-
-  async call(name: string, args: Record<string, Json> = {}, options: ToolCallOptions = {}): Promise<ToolCallResult> {
-    if (typeof name !== 'string' || !name) {
-      throw new DjinnError('TOOL_NOT_FOUND', 'Tool name must be a nonempty string', 404);
-    }
-    const tool = this.tools.get(name);
-    if (!tool) {
-      throw new DjinnError('TOOL_NOT_FOUND', `Unknown tool "${name}"`, 404);
-    }
+  async call(args: Record<string, Json> = {}, options: ToolCallOptions = {}): Promise<ToolCallResult> {
     if (!isPlainObject(args)) {
       throw new DjinnError('INVALID_TOOL_ARGUMENTS', 'Tool arguments must be a plain JSON object', 400);
     }
     assertJson(args);
-    if (!tool.validateArgs(args)) {
-      throw new DjinnError('INVALID_TOOL_ARGUMENTS', `Arguments did not match inputSchema for tool "${name}"`, 400);
+    if (!this.validateArgs(args)) {
+      throw new DjinnError('INVALID_TOOL_ARGUMENTS', `Arguments did not match inputSchema for tool "${this.name}"`, 400);
     }
 
     const callerSignal = options.signal;
     if (callerSignal?.aborted) {
-      return problem('TOOL_ABORTED', `Tool "${name}" call was aborted.`, 499, false);
+      return problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false);
     }
     const timeoutController = new AbortController();
     const timer = setTimeout(() => {
       timeoutController.abort(new DOMException('Tool timed out', 'TimeoutError'));
-    }, tool.timeoutMs);
+    }, this.timeoutMs);
     const signal = callerSignal ? AbortSignal.any([timeoutController.signal, callerSignal]) : timeoutController.signal;
 
     let onAbort: (() => void) | undefined;
@@ -209,14 +171,14 @@ export class CodeTool {
 
     let rawResult: unknown;
     try {
-      const work = Promise.resolve().then(() => tool.handler(structuredClone(args), { signal }));
+      const work = Promise.resolve().then(() => this.handler(structuredClone(args), { signal }));
       // Prevent unhandled rejection if abortPromise settles first.
       void work.catch(() => {});
       rawResult = await Promise.race([work, abortPromise]);
     } catch {
-      if (callerSignal?.aborted) return problem('TOOL_ABORTED', `Tool "${name}" call was aborted.`, 499, false);
-      if (timeoutController.signal.aborted) return problem('TOOL_TIMEOUT', `Tool "${name}" timed out.`, 504, true);
-      return problem('TOOL_EXECUTION_FAILED', `Tool "${name}" threw an execution error.`, 502, false);
+      if (callerSignal?.aborted) return problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false);
+      if (timeoutController.signal.aborted) return problem('TOOL_TIMEOUT', `Tool "${this.name}" timed out.`, 504, true);
+      return problem('TOOL_EXECUTION_FAILED', `Tool "${this.name}" threw an execution error.`, 502, false);
     } finally {
       clearTimeout(timer);
       if (onAbort) signal.removeEventListener('abort', onAbort);
@@ -226,7 +188,7 @@ export class CodeTool {
     try {
       assertJson(value);
     } catch {
-      return problem('TOOL_RESPONSE_INVALID', `Tool "${name}" returned non-JSON data.`, 502, false);
+      return problem('TOOL_RESPONSE_INVALID', `Tool "${this.name}" returned non-JSON data.`, 502, false);
     }
     return { ok: true, value: structuredClone(value) as Json };
   }
