@@ -210,6 +210,13 @@ export abstract class DecisionModel implements DecisionAccess {
     }
   }
 
+  async eval(criteria: string, state?: unknown): Promise<DecisionNoulAnswer> {
+    if (typeof criteria !== 'string' || !criteria.trim()) {
+      throw new DjinnError('INVALID_DECISION_REQUEST', 'Evaluation criteria must be nonempty', 400);
+    }
+    return this.noul(criteria, state);
+  }
+
   async noul(instructions: string, state?: unknown): Promise<DecisionNoulAnswer> {
     const res = await this.respond({
       state,

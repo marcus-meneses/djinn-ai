@@ -63,7 +63,10 @@ export function validOutcome(value: unknown): boolean {
   return r.type === 'complete' ||
     r.type === 'fail' ||
     (r.type === 'next' && (r.step === undefined || typeof r.step === 'string')) ||
-    (r.type === 'wait' && typeof r.resume === 'string' && (r.instructions === undefined || typeof r.instructions === 'string')) ||
+    (r.type === 'wait' &&
+      typeof r.resume === 'string' &&
+      (r.instructions === undefined || typeof r.instructions === 'string') &&
+      (r.sensitive === undefined || typeof r.sensitive === 'boolean')) ||
     (r.type === 'delegate' &&
       typeof r.next === 'string' &&
       (r.flow === undefined || typeof r.flow === 'string') &&

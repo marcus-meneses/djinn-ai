@@ -7,13 +7,23 @@ export interface NextOptions {
   output?: Json;
 }
 
-export interface WaitOptions {
-  resume: string;
-  /** Natural-language guidance telling the router what user input is expected while waiting. */
-  instructions: string;
-  result?: Json;
-  output?: Json;
-}
+export type WaitOptions =
+  | {
+      resume: string;
+      /** Natural-language guidance telling the router what user input is expected while waiting. */
+      instructions: string;
+      sensitive?: false;
+      result?: Json;
+      output?: Json;
+    }
+  | {
+      resume: string;
+      /** When true, bypasses the router on the next turn and redacts user input from conversation memory and persisted snapshots. */
+      sensitive: true;
+      instructions?: string;
+      result?: Json;
+      output?: Json;
+    };
 
 export interface CompleteOptions {
   result?: Json;
@@ -50,6 +60,16 @@ export function next(options: NextOptions = {}): Extract<StepResult, { type: 'ne
 
 /** Pauses the current flow and waits for the next user turn at `resume`. */
 export function wait(options: WaitOptions): Extract<StepResult, { type: 'wait' }> {
+  if (options.sensitive === true) {
+    return {
+      type: 'wait',
+      resume: options.resume,
+      sensitive: true,
+      ...(options.instructions !== undefined ? { instructions: options.instructions } : {}),
+      ...(options.result !== undefined ? { result: options.result } : {}),
+      ...(options.output !== undefined ? { output: options.output } : {}),
+    };
+  }
   return {
     type: 'wait',
     resume: options.resume,

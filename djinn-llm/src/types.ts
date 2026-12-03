@@ -40,11 +40,25 @@ export type ActResult =
   | { type: 'tool'; name: string; args: Record<string, Json> }
   | { type: 'answer'; content: string };
 
+export type EvalResult = {
+  pass: boolean;
+  reason: string;
+};
+
+export type RateResult = {
+  rating: number;
+  reason: string;
+};
+
+export type RateInterval = readonly [min: number, max: number];
+
 export interface ModelAccess {
   respond(instructions: string, input: Json): Promise<ModelResponse<string>>;
   respond<T extends Json>(instructions: string, input: Json, schema: ResponseSchema<T>): Promise<ModelResponse<T>>;
   respondStream(instructions: string, input: Json, onDelta: (text: string) => void): Promise<ModelResponse<string>>;
   act(options: ActOptions): Promise<ModelResponse<ActResult>>;
+  eval(criteria: string, input: Json): Promise<ModelResponse<EvalResult>>;
+  rate(criteria: string, input: Json, interval?: RateInterval): Promise<ModelResponse<RateResult>>;
 }
 
 export interface ModelRateLimit {

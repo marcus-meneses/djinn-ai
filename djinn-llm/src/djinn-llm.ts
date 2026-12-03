@@ -19,7 +19,7 @@ import {
   type StreamHandler,
 } from '@djinn-ai/core';
 import { LlmModel, ModelError } from './model/client.js';
-import type { ActOptions, ActResult, DjinnLlmOptions, Execution, LlmExtras, ModelAccess, ModelResponse, ResponseSchema } from './types.js';
+import type { ActOptions, ActResult, DjinnLlmOptions, EvalResult, Execution, LlmExtras, ModelAccess, ModelResponse, RateInterval, RateResult, ResponseSchema } from './types.js';
 
 function createModelAccess(client: LlmModel, scope: AdapterScope): ModelAccess {
   const { executionId, instructions, assertActive, track, logs } = scope;
@@ -63,10 +63,22 @@ function createModelAccess(client: LlmModel, scope: AdapterScope): ModelAccess {
       input: value,
     }, assertActive)));
   }
+  function evalInput(criteria: string, input: Json): Promise<ModelResponse<EvalResult>> {
+    const value = prepare(input);
+    const guided = guide(criteria);
+    return track(logs.run({ executionId }, () => client.eval(guided, value, assertActive)));
+  }
+  function rateInput(criteria: string, input: Json, interval?: RateInterval): Promise<ModelResponse<RateResult>> {
+    const value = prepare(input);
+    const guided = guide(criteria);
+    return track(logs.run({ executionId }, () => client.rate(guided, value, interval, assertActive)));
+  }
   return {
     respond,
     respondStream,
     act,
+    eval: evalInput,
+    rate: rateInput,
   };
 }
 
