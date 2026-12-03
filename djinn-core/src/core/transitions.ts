@@ -1,7 +1,8 @@
 import type { Json, StepResult } from './types.js';
 
 export interface NextOptions {
-  step: string;
+  /** Target step ID; omit to advance to the next step defined in `flow.steps`. */
+  step?: string;
   result?: Json;
   output?: Json;
 }
@@ -19,6 +20,11 @@ export interface CompleteOptions {
   output?: Json;
 }
 
+export interface FailOptions {
+  result?: Json;
+  output?: Json;
+}
+
 export interface DelegateOptions {
   /** Target flow ID; omit to delegate to a step within the current flow. */
   flow?: string;
@@ -32,11 +38,11 @@ export interface DelegateOptions {
   output?: Json;
 }
 
-/** Transitions to another step in the current flow immediately. */
-export function next(options: NextOptions): Extract<StepResult, { type: 'next' }> {
+/** Transitions to another step in the current flow immediately (or the next step in `flow.steps` when `step` is omitted). */
+export function next(options: NextOptions = {}): Extract<StepResult, { type: 'next' }> {
   return {
     type: 'next',
-    step: options.step,
+    ...(options.step !== undefined ? { step: options.step } : {}),
     ...(options.result !== undefined ? { result: options.result } : {}),
     ...(options.output !== undefined ? { output: options.output } : {}),
   };
@@ -57,6 +63,15 @@ export function wait(options: WaitOptions): Extract<StepResult, { type: 'wait' }
 export function complete(options: CompleteOptions = {}): Extract<StepResult, { type: 'complete' }> {
   return {
     type: 'complete',
+    ...(options.result !== undefined ? { result: options.result } : {}),
+    ...(options.output !== undefined ? { output: options.output } : {}),
+  };
+}
+
+/** Cleanly fails the current flow, compensating previously completed steps via onUndo without locking the session for recovery. */
+export function fail(options: FailOptions = {}): Extract<StepResult, { type: 'fail' }> {
+  return {
+    type: 'fail',
     ...(options.result !== undefined ? { result: options.result } : {}),
     ...(options.output !== undefined ? { output: options.output } : {}),
   };

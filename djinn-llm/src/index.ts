@@ -4,7 +4,7 @@ export { Mcp, Tool } from './mcp/mcp.js';
 export { LocalTool } from './tools/local-tool.js';
 export { CodeTool } from './tools/code-tool.js';
 export { Toolbox } from './tools/toolbox.js';
-export { Step, SubStep } from './types.js';
+export { Step, SubStep, Flow } from './types.js';
 export {
   DjinnEngine,
   DjinnError,
@@ -19,6 +19,7 @@ export {
   next,
   wait,
   complete,
+  fail,
   delegate,
   restart,
   EventStream,
@@ -39,7 +40,6 @@ export type {
   ClarifyContext,
   ReselectContext,
   CancelContext,
-  Flow,
   Execution,
   DjinnLlmOptions,
 } from './types.js';
@@ -57,6 +57,7 @@ export type {
   NextOptions,
   WaitOptions,
   CompleteOptions,
+  FailOptions,
   DelegateOptions,
   ResumeResult,
   ClarifyResult,

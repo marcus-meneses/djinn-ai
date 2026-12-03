@@ -2,8 +2,18 @@ import type { SubStep } from './substep.js';
 import type { Diagnostics } from './diagnostics.js';
 import type { InteractionDeadline } from './deadline.js';
 import type { LoggerInput } from './logger.js';
-import type { State, StateData } from './state.js';
+import type { State, StateData, StateSchemaRecord } from './state.js';
 import type { EventStream, StreamEvent, StreamHandler } from './stream.js';
+import {
+  complete,
+  delegate,
+  fail,
+  next,
+  restart,
+  wait,
+  type NextOptions,
+  type WaitOptions,
+} from './transitions.js';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /** Recent completed interaction text, separate from execution/compensation history. */
@@ -66,9 +76,10 @@ export type RuntimeAdapterFactory<
 > = (deps: { deadline: InteractionDeadline; logs: Diagnostics; stream: EventStream }) => RuntimeAdapter<StepExtras, SubStepExtras>;
 
 export type StepResult =
-  | { type: 'next'; step: string; result?: Json; output?: Json }
+  | { type: 'next'; step?: string; result?: Json; output?: Json }
   | { type: 'wait'; resume: string; instructions: string; result?: Json; output?: Json }
   | { type: 'complete'; result?: Json; output?: Json }
+  | { type: 'fail'; result?: Json; output?: Json }
   | { type: 'delegate'; flow?: string; step?: string; next: string; input?: Json; result?: Json; output?: Json };
 
 export type ResumeResult =
@@ -91,57 +102,65 @@ export interface CancelResult {
   output?: Json;
 }
 
-export interface BaseResumeContext {
+export interface BaseResumeContext<StateSchema extends StateSchemaRecord<StateSchema> = StateData> {
   readonly sessionId: string;
   readonly flow: string;
   readonly step: string;
   readonly interruptedBy: string;
   readonly interruptions: readonly string[];
   readonly interruptionOutput: Json;
-  readonly state: State;
+  readonly state: State<StateSchema>;
   readonly conversation: ConversationMessage[];
 }
 
-export type ResumeContext<StepExtras extends Record<string, unknown> = Record<string, never>> =
-  BaseResumeContext & StepExtras;
+export type ResumeContext<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
+> = BaseResumeContext<StateSchema> & StepExtras;
 
-export interface BaseClarifyContext {
+export interface BaseClarifyContext<StateSchema extends StateSchemaRecord<StateSchema> = StateData> {
   readonly sessionId: string;
   readonly flow: string;
   readonly step: string;
   readonly input: Json;
   readonly reason: 'clarification_required' | 'no_match';
-  readonly state: State;
+  readonly state: State<StateSchema>;
   readonly conversation: ConversationMessage[];
 }
 
-export type ClarifyContext<StepExtras extends Record<string, unknown> = Record<string, never>> =
-  BaseClarifyContext & StepExtras;
+export type ClarifyContext<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
+> = BaseClarifyContext<StateSchema> & StepExtras;
 
-export interface BaseReselectContext {
+export interface BaseReselectContext<StateSchema extends StateSchemaRecord<StateSchema> = StateData> {
   readonly sessionId: string;
   readonly flow: string;
   readonly step: string;
   readonly input: Json;
-  readonly state: State;
+  readonly state: State<StateSchema>;
   readonly conversation: ConversationMessage[];
 }
 
-export type ReselectContext<StepExtras extends Record<string, unknown> = Record<string, never>> =
-  BaseReselectContext & StepExtras;
+export type ReselectContext<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
+> = BaseReselectContext<StateSchema> & StepExtras;
 
-export interface BaseCancelContext {
+export interface BaseCancelContext<StateSchema extends StateSchemaRecord<StateSchema> = StateData> {
   readonly sessionId: string;
   readonly flow: string;
   readonly step: string;
-  readonly reason: 'rollback' | 'interrupted' | 'restarted';
+  readonly reason: 'rollback' | 'interrupted' | 'restarted' | 'failed';
   readonly interruptedBy: string | null;
-  readonly state: State;
+  readonly state: State<StateSchema>;
   readonly conversation: ConversationMessage[];
 }
 
-export type CancelContext<StepExtras extends Record<string, unknown> = Record<string, never>> =
-  BaseCancelContext & StepExtras;
+export type CancelContext<
+  StepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
+> = BaseCancelContext<StateSchema> & StepExtras;
 
 export interface BaseSubStepContext<Input extends Json = Json> {
   readonly sessionId: string;
@@ -159,12 +178,15 @@ export type SubStepContext<
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
 > = BaseSubStepContext<Input> & SubStepExtras;
 
-export interface BaseStepContext<SubStepExtras extends Record<string, unknown> = Record<string, never>> {
+export interface BaseStepContext<
+  SubStepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
+> {
   readonly sessionId: string;
   /** Stable across an explicitly authorized retry; forward to external APIs. */
   readonly executionId: string;
   readonly input: Json;
-  readonly state: State;
+  readonly state: State<StateSchema>;
   readonly history: readonly ExecutionRecord[];
   readonly conversation: ConversationMessage[];
   /** Interrupting flow IDs that ran while this frame was suspended before this step resumed. */
@@ -183,39 +205,58 @@ export interface BaseStepContext<SubStepExtras extends Record<string, unknown> =
 export type StepContext<
   StepExtras extends Record<string, unknown> = Record<string, never>,
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
-> = BaseStepContext<SubStepExtras> & StepExtras;
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
+> = BaseStepContext<SubStepExtras, StateSchema> & StepExtras;
 
 export abstract class Step<
   StepExtras extends Record<string, unknown> = Record<string, never>,
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
 > {
+  /** Transitions to another step in the current flow (or the next step in `flow.steps` when `step` is omitted). */
+  static next(options: NextOptions = {}): Extract<StepResult, { type: 'next' }> {
+    return next(options);
+  }
+  /** Pauses the current flow and waits for the next user turn at `resume`. */
+  static wait(options: WaitOptions): Extract<StepResult, { type: 'wait' }> {
+    return wait(options);
+  }
   /** Optional natural-language guidance prepended to step model calls when present. */
   readonly instructions?: string;
-  abstract onExecute(context: StepContext<StepExtras, SubStepExtras>): StepResult | Promise<StepResult>;
-  abstract onUndo(context: StepContext<StepExtras, SubStepExtras>, result: Json): void | Promise<void>;
+  abstract onExecute(context: StepContext<StepExtras, SubStepExtras, StateSchema>): StepResult | Promise<StepResult>;
+  abstract onUndo(context: StepContext<StepExtras, SubStepExtras, StateSchema>, result: Json): void | Promise<void>;
   /** Optional hook invoked immediately when a suspended frame resumes after an interrupting flow finishes. */
-  onResume?(context: ResumeContext<StepExtras>): ResumeResult | void | Promise<ResumeResult | void>;
+  onResume?(context: ResumeContext<StepExtras, StateSchema>): ResumeResult | void | Promise<ResumeResult | void>;
   /** Optional hook invoked when a waiting step receives a clarification_required or no_match routing outcome. */
-  onClarify?(context: ClarifyContext<StepExtras>): ClarifyResult | void | Promise<ClarifyResult | void>;
+  onClarify?(context: ClarifyContext<StepExtras, StateSchema>): ClarifyResult | void | Promise<ClarifyResult | void>;
   /** Optional hook invoked before rollback when the router re-selects the currently active flow midway. */
-  onReselect?(context: ReselectContext<StepExtras>): ReselectResult | void | Promise<ReselectResult | void>;
+  onReselect?(context: ReselectContext<StepExtras, StateSchema>): ReselectResult | void | Promise<ReselectResult | void>;
   /** Optional hook invoked when an active flow is cancelled, rolled back, or restarted after onUndo completes. */
-  onCancel?(context: CancelContext<StepExtras>): CancelResult | void | Promise<CancelResult | void>;
+  onCancel?(context: CancelContext<StepExtras, StateSchema>): CancelResult | void | Promise<CancelResult | void>;
 }
 
 export interface Flow<
   StepExtras extends Record<string, unknown> = Record<string, never>,
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
 > {
   id: string;
   description: string;
   initial: string;
-  steps: Record<string, Step<StepExtras, SubStepExtras>>;
+  steps: Record<string, Step<StepExtras, SubStepExtras, StateSchema>>;
   /** This flow may interrupt the listed target flows using these policies. */
   interrupts?: Record<string, 'suspend' | 'compensate'>;
   /** Whether top-level idle routing may select this flow directly (defaults to true). Set false for delegate-only helper flows. */
   routable?: boolean;
 }
+
+/** Flow-level lifecycle transition helpers (`Flow.complete`, `Flow.fail`, `Flow.delegate`, `Flow.restart`). */
+export const Flow = {
+  complete,
+  fail,
+  delegate,
+  restart,
+} as const;
 
 export interface ExecutionRecord {
   id: string;
@@ -280,8 +321,9 @@ export interface Interaction {
 export interface Execution<
   StepExtras extends Record<string, unknown> = Record<string, never>,
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
 > {
-  flow: string | Flow<StepExtras, SubStepExtras>;
+  flow: string | Flow<StepExtras, SubStepExtras, StateSchema>;
   input?: Json;
   sessionId?: string;
   /** Optional out-of-band event listener for streaming progress and text deltas. */
@@ -319,8 +361,9 @@ export interface InteractionResult extends InteractionOutcome {
 export interface DjinnEngineOptions<
   StepExtras extends Record<string, unknown> = Record<string, never>,
   SubStepExtras extends Record<string, unknown> = Record<string, never>,
+  StateSchema extends StateSchemaRecord<StateSchema> = StateData,
 > {
-  flows: readonly Flow<StepExtras, SubStepExtras>[];
+  flows: readonly Flow<StepExtras, SubStepExtras, StateSchema>[];
   /** Optional structured diagnostics. Payloads and credentials are always excluded and redacted. */
   logger?: LoggerInput;
   /** Optional shared EventStream for registering out-of-band stream listeners. */
@@ -331,7 +374,7 @@ export interface DjinnEngineOptions<
   interactionTimeoutMs?: number;
   maxSteps?: number;
   /** Optional initial state template cloned into each newly created session. */
-  state?: State;
+  state?: State<StateSchema>;
   /** Recent completed messages retained, default 20; zero disables conversation memory. */
   conversationLimit?: number;
 }

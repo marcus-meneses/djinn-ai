@@ -23,6 +23,7 @@ playwright-report/
 test-results/
 
 # Caches, logs, temporary files, local examples, and OS/editor files
+docs/
 examples/
 temporary/
 restart-agy.sh
