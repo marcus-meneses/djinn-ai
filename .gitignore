@@ -17,6 +17,8 @@ dist/
 *.pem
 *.key
 
+instructions*
+
 # Test & coverage output
 coverage/
 playwright-report/

@@ -14,5 +14,8 @@
     "check": "npm run check -w @djinn-ai/core && npm run check -w @djinn-ai/llm && npm run check -w @djinn-ai/decision && npm run check -w @djinn-ai/agent && npm run check -w @djinn-ai/mcp && npm run check -w @djinn-ai/rag",
     "test": "npm run test -w @djinn-ai/core && npm run test -w @djinn-ai/llm && npm run test -w @djinn-ai/decision && npm run test -w @djinn-ai/agent && npm run test -w @djinn-ai/mcp && npm run test -w @djinn-ai/rag",
     "pack:check": "npm run pack:check -w @djinn-ai/core && npm run pack:check -w @djinn-ai/llm && npm run pack:check -w @djinn-ai/decision && npm run pack:check -w @djinn-ai/agent && npm run pack:check -w @djinn-ai/mcp && npm run pack:check -w @djinn-ai/rag"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11"
   }
 }
