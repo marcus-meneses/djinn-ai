@@ -225,7 +225,8 @@ export abstract class Step<
   /** Optional natural-language guidance prepended to step model calls when present. */
   readonly instructions?: string;
   abstract onExecute(context: StepContext<StepExtras, SubStepExtras, StateSchema>): StepResult | Promise<StepResult>;
-  abstract onUndo(context: StepContext<StepExtras, SubStepExtras, StateSchema>, result: Json): void | Promise<void>;
+  /** Optional compensation hook invoked in reverse order on rollback, interruption, restart, or Flow.fail(). Defaults to a no-op. */
+  onUndo?(context: StepContext<StepExtras, SubStepExtras, StateSchema>, result: Json): void | Promise<void>;
   /** Optional hook invoked immediately when a suspended frame resumes after an interrupting flow finishes. */
   onResume?(context: ResumeContext<StepExtras, StateSchema>): ResumeResult | void | Promise<ResumeResult | void>;
   /** Optional hook invoked when a waiting step receives a clarification_required or no_match routing outcome. */

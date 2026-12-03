@@ -411,9 +411,9 @@ export class DjinnEngine<
         !step ||
         (step.instructions !== undefined && (typeof step.instructions !== 'string' || !step.instructions.trim())) ||
         typeof step.onExecute !== 'function' ||
-        typeof step.onUndo !== 'function'
+        (step.onUndo !== undefined && typeof step.onUndo !== 'function')
       ) {
-        throw new DjinnError('INVALID_FLOW', 'Every step needs onExecute, onUndo, and nonempty instructions if provided', 400);
+        throw new DjinnError('INVALID_FLOW', 'Every step needs onExecute, an optional onUndo function, and nonempty instructions if provided', 400);
       }
     }
     if (flow.routable !== undefined && typeof flow.routable !== 'boolean') {
@@ -1171,7 +1171,9 @@ export class DjinnEngine<
       try {
         const step = this.flow(session.active!.flow, extraFlow).steps[record.step];
         if (!step) throw new Error('Missing compensation step');
-        await this.logs.run(undoData, () => this.withContext(session, record, context => step.onUndo(context, structuredClone(record.result)), extraFlow));
+        if (step.onUndo) {
+          await this.logs.run(undoData, () => this.withContext(session, record, context => step.onUndo!(context, structuredClone(record.result)), extraFlow));
+        }
         assertJson(session.state);
       } catch (error) {
         this.logs.emit('error', 'compensation.step.failed', { ...undoData, code: error instanceof DjinnError ? error.code : 'COMPENSATION_FAILED', durationMs: Date.now() - started });

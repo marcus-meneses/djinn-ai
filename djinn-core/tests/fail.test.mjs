@@ -292,6 +292,56 @@ test('Step.next() without target step advances sequentially through flow.steps a
   }
 });
 
+test('onUndo is optional on Step (defaults to no-op during compensation) and rejects non-function values', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'djinn-core-optional-undo-'));
+  try {
+    const undone = [];
+    const flow = {
+      id: 'mixed',
+      description: 'Mix of steps with and without onUndo',
+      initial: 'reserve',
+      steps: {
+        reserve: {
+          onExecute() {
+            return Step.next({ result: 'r1' });
+          },
+          onUndo(_ctx, result) {
+            undone.push(result);
+          },
+        },
+        read_only_check: {
+          onExecute() {
+            return Step.next();
+          },
+        },
+        abort_here: {
+          onExecute() {
+            return Flow.fail({ output: 'Stopped' });
+          },
+        },
+      },
+    };
+
+    const engine = createEngine(dir, [flow], () => ({ type: 'flow', flow: 'mixed' }));
+    const res = await engine.interact({ input: 'go' });
+    assert.equal(res.status, 'idle');
+    assert.equal(res.output, 'Stopped');
+    assert.deepEqual(undone, ['r1']);
+
+    assert.throws(
+      () => createEngine(dir, [{
+        id: 'bad',
+        description: 'Invalid onUndo',
+        initial: 's1',
+        steps: { s1: { onExecute: () => Flow.complete(), onUndo: 'not-a-fn' } },
+      }], () => ({ type: 'no_match' })),
+      e => e.code === 'INVALID_FLOW',
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('State<Schema> enforces compile-time schema keys/values while preserving untyped State compatibility', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'djinn-core-state-types-'));
   try {
