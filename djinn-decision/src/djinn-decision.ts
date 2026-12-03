@@ -12,6 +12,8 @@ import {
   type RoutingDecision,
   type RoutingSelectionInput,
   type RuntimeAdapter,
+  type StateData,
+  type StateSchemaRecord,
   type StreamEventByType,
   type StreamEventType,
   type StreamHandler,
@@ -112,15 +114,15 @@ async function selectWithDecision(model: DecisionModel, context: RoutingSelectio
   return { type: 'no_match' };
 }
 
-export class DjinnDecision {
-  private readonly engine: DjinnEngine<DecisionExtras, DecisionExtras>;
+export class DjinnDecision<StateSchema extends StateSchemaRecord<StateSchema> = StateData> {
+  private readonly engine: DjinnEngine<DecisionExtras, DecisionExtras, StateSchema>;
 
-  constructor(options: DjinnDecisionOptions) {
+  constructor(options: DjinnDecisionOptions<StateSchema>) {
     if (!options || typeof options !== 'object' || !(options.model instanceof DecisionModel)) {
       throw new DjinnError('INVALID_MODEL', 'Provide a DecisionModel instance (e.g. TypesafeDecisionModel or GeminiDecisionModel)', 400);
     }
     const model = options.model;
-    this.engine = new DjinnEngine<DecisionExtras, DecisionExtras>(
+    this.engine = new DjinnEngine<DecisionExtras, DecisionExtras, StateSchema>(
       ({ deadline }): RuntimeAdapter<DecisionExtras, DecisionExtras> => {
         model.bindDeadline(() => deadline.remaining);
         return {
@@ -162,7 +164,7 @@ export class DjinnDecision {
     return this.engine.interact(request);
   }
 
-  execute(request: Execution): Promise<ExecutionResult> {
+  execute(request: Execution<StateSchema>): Promise<ExecutionResult> {
     return this.engine.execute(request);
   }
 

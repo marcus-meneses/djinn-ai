@@ -12,6 +12,8 @@ import {
   type MiddlewareOptions,
   type RecoveryOptions,
   type RuntimeAdapter,
+  type StateData,
+  type StateSchemaRecord,
   type StreamEventByType,
   type StreamEventType,
   type StreamHandler,
@@ -68,15 +70,15 @@ function createModelAccess(client: LlmModel, scope: AdapterScope): ModelAccess {
   };
 }
 
-export class DjinnLlm {
-  private readonly engine: DjinnEngine<LlmExtras, LlmExtras>;
+export class DjinnLlm<StateSchema extends StateSchemaRecord<StateSchema> = StateData> {
+  private readonly engine: DjinnEngine<LlmExtras, LlmExtras, StateSchema>;
 
-  constructor(options: DjinnLlmOptions) {
+  constructor(options: DjinnLlmOptions<StateSchema>) {
     if (!options || typeof options !== 'object' || !(options.model instanceof LlmModel)) {
       throw new DjinnError('INVALID_MODEL', 'Provide an LlmModel instance (e.g. OpenAIModel or GeminiModel)', 400);
     }
     const model = options.model;
-    this.engine = new DjinnEngine<LlmExtras, LlmExtras>(
+    this.engine = new DjinnEngine<LlmExtras, LlmExtras, StateSchema>(
       ({ deadline, logs, stream }): RuntimeAdapter<LlmExtras, LlmExtras> => {
         model.bindRuntime(deadline, logs, stream);
         return {
@@ -112,7 +114,7 @@ export class DjinnLlm {
     return this.engine.interact(request);
   }
 
-  execute(request: Execution): Promise<ExecutionResult> {
+  execute(request: Execution<StateSchema>): Promise<ExecutionResult> {
     return this.engine.execute(request);
   }
 

@@ -1,6 +1,6 @@
 export { DjinnDecision, DjinnLite } from './djinn-decision.js';
 export { DecisionModel, TypesafeDecisionModel, GeminiDecisionModel } from './client.js';
-export { Step, SubStep } from './types.js';
+export { Step, SubStep, Flow } from './types.js';
 export {
   DjinnEngine,
   DjinnError,
@@ -14,6 +14,7 @@ export {
   next,
   wait,
   complete,
+  fail,
   delegate,
   restart,
   EventStream,
@@ -36,7 +37,6 @@ export type {
   ClarifyContext,
   ReselectContext,
   CancelContext,
-  Flow,
   Execution,
   DjinnDecisionOptions,
 } from './types.js';
@@ -50,6 +50,7 @@ export type {
   NextOptions,
   WaitOptions,
   CompleteOptions,
+  FailOptions,
   DelegateOptions,
   ResumeResult,
   ClarifyResult,

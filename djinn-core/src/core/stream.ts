@@ -7,8 +7,8 @@ export type StreamEvent =
   | { type: 'step.end'; flow: string; step: string; executionId: string; transition: StepResult['type'] }
   | { type: 'delegate.start'; fromFlow: string; toFlow: string; toStep: string; nextStep: string }
   | { type: 'delegate.end'; flow: string; step: string | null; fromFlow: string }
-  | { type: 'rollback.start'; flow: string; reason: 'rollback' | 'interrupted' | 'restarted' }
-  | { type: 'rollback.end'; flow: string; reason: 'rollback' | 'interrupted' | 'restarted' }
+  | { type: 'rollback.start'; flow: string; reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' }
+  | { type: 'rollback.end'; flow: string; reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' }
   | { type: 'text.delta'; text: string }
   | { type: 'agent.turn.start'; turn: number }
   | { type: 'agent.tool.start'; turn: number; tool: string; args: Record<string, Json> }
