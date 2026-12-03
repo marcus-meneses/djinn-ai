@@ -24,6 +24,10 @@ import type { DecisionAccess, DecisionExtras, DjinnDecisionOptions, Execution } 
 function createDecisionAccess(model: DecisionModel, scope: AdapterScope): DecisionAccess {
   const { assertActive, track } = scope;
   return {
+    eval: (criteria, state) => {
+      assertActive();
+      return track(model.eval(criteria, state));
+    },
     noul: (instructions, state) => {
       assertActive();
       return track(model.noul(instructions, state));

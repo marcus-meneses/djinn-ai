@@ -66,6 +66,7 @@ export interface DecisionScoreAnswer {
 export type DecisionAnswer = DecisionNoulAnswer | DecisionChoiceAnswer | DecisionScoreAnswer;
 
 export interface DecisionAccess {
+  eval(criteria: string, state?: unknown): Promise<DecisionNoulAnswer>;
   noul(instructions: string, state?: unknown): Promise<DecisionNoulAnswer>;
   choice(options: string[], instructions: string, state?: unknown): Promise<DecisionChoiceAnswer>;
   score(rubric: Record<string, string>, instructions: string, state?: unknown): Promise<DecisionScoreAnswer>;
