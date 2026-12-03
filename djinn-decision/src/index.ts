@@ -61,6 +61,8 @@ export type {
   Session,
   Interaction,
   ExecutionResult,
+  CreateSessionOptions,
+  CreateSessionResult,
   InteractionProblem,
   InteractionOutcome,
   InteractionResult,

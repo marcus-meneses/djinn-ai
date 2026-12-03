@@ -2,6 +2,8 @@ import {
   DjinnEngine,
   DjinnError,
   type AdapterScope,
+  type CreateSessionOptions,
+  type CreateSessionResult,
   type DjinnMiddleware,
   type ExecutionResult,
   type Interaction,
@@ -170,6 +172,10 @@ export class DjinnDecision<StateSchema extends StateSchemaRecord<StateSchema> = 
 
   execute(request: Execution<StateSchema>): Promise<ExecutionResult> {
     return this.engine.execute(request);
+  }
+
+  createSession(options?: CreateSessionOptions<StateSchema>): Promise<CreateSessionResult> {
+    return this.engine.createSession(options);
   }
 
   recover(id: string, options?: RecoveryOptions): Promise<InteractionResult> {
