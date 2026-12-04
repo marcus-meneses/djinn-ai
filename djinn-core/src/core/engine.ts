@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createMiddleware, type MiddlewareOptions, type DjinnMiddleware } from '../integrations/express.js';
 import type {
   CancelContext,
@@ -34,13 +34,21 @@ import type {
 } from './types.js';
 import { DjinnError } from './errors.js';
 import { JsonFileStore } from '../storage/json.js';
-import { assertJson, validateId, validateSession, validOutcome } from './validation.js';
+import { assertJson, validateId, validateSession } from './validation.js';
 import { Diagnostics } from './diagnostics.js';
 import { InteractionDeadline } from './deadline.js';
 import { EventStream, type StreamEvent, type StreamEventByType, type StreamEventType, type StreamHandler } from './stream.js';
 import { State, type StateData, type StateSchemaRecord } from './state.js';
+import { mintToken, parseTokenSessionId, verifySessionToken } from './tokens.js';
+import { appendConversationTurn, boundConversation } from './conversation.js';
+import {
+  createIdleSession,
+  resolveSequentialNextStep,
+  validateFlowDefinition,
+  validateResumeTransition,
+  validateStepTransition,
+} from './flow-validation.js';
 
-const hash = (token: string): string => createHash('sha256').update(token).digest('hex');
 const own = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key);
 
 export class DjinnEngine<
@@ -144,33 +152,20 @@ export class DjinnEngine<
   private async interactInternal(request: Interaction): Promise<InteractionResult> {
     if (!request || !('input' in request)) throw new DjinnError('INVALID_REQUEST', 'An input field is required', 400);
     assertJson(request.input);
-    if (request.token !== undefined && (typeof request.token !== 'string' || !/^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/.test(request.token))) {
-      throw new DjinnError('INVALID_TOKEN', 'Invalid continuation token', 401);
-    }
-    const id = request.token?.split('.')[0] ?? randomUUID();
-    try { validateId(id); }
-    catch { throw new DjinnError('INVALID_TOKEN', 'Invalid continuation token', 401); }
+    const id = request.token !== undefined ? parseTokenSessionId(request.token) : randomUUID();
     const queued = Date.now();
     return this.logs.run({ sessionId: id }, () => this.store.exclusive(id, async () => {
       this.logs.emit('debug', 'session.lock.acquired', { waitMs: Date.now() - queued });
       let session: Session;
       if (request.token !== undefined) {
         session = await this.load(id);
-        const expected = session.token;
-        if (!expected || !timingSafeEqual(Buffer.from(expected.hash, 'hex'), Buffer.from(hash(request.token), 'hex'))) {
-          throw new DjinnError('INVALID_TOKEN', 'Invalid or consumed continuation token', 401, id);
-        }
-        if (expected.expiresAt <= Date.now()) throw new DjinnError('EXPIRED_TOKEN', 'Continuation token expired', 401, id);
+        verifySessionToken(request.token, session.token, id);
         const resumedCompensation = session.phase === 'compensation' && session.status === 'waiting';
         if ((!resumedCompensation && session.phase !== null) || ['processing', 'failed', 'compensation_failed', 'recovery_required'].includes(session.status)) {
           throw new DjinnError('RECOVERY_REQUIRED', 'Session requires trusted recovery', 409, id);
         }
       } else {
-        session = {
-          version: 1, id, state: this.initialState.toJSON(), input: null,
-          status: 'idle', phase: null, active: null, suspended: [], archive: [],
-          pending: null, token: null, generation: 0, output: null, error: null,
-        };
+        session = createIdleSession(id, this.initialState.toJSON());
       }
       const resumedCompensation = session.phase === 'compensation';
       const lastTransition = session.active?.history.at(-1)?.transition;
@@ -248,11 +243,7 @@ export class DjinnEngine<
           throw new DjinnError('RECOVERY_REQUIRED', 'Session requires trusted recovery', 409, id);
         }
       } else {
-        session = {
-          version: 1, id, state: this.initialState.toJSON(), input: null,
-          status: 'idle', phase: null, active: null, suspended: [], archive: [],
-          pending: null, token: null, generation: 0, output: null, error: null,
-        };
+        session = createIdleSession(id, this.initialState.toJSON());
         this.logs.emit('info', 'session.created', { generation: session.generation });
       }
       const retryingCurrent = session.active?.flow === targetFlow.id && session.active.history.at(-1)?.status === 'retry';
@@ -320,22 +311,11 @@ export class DjinnEngine<
       if (existing) {
         throw new DjinnError('SESSION_EXISTS', 'Session already exists', 409, id);
       }
-      const token = `${id}.${randomBytes(32).toString('base64url')}`;
+      const { token, record } = mintToken(id, 1, this.ttl);
       const session: Session = {
-        version: 1,
-        id,
-        state: mergedState,
-        input: null,
-        status: 'idle',
-        phase: null,
-        active: null,
-        suspended: [],
-        archive: [],
-        pending: null,
-        token: { hash: hash(token), expiresAt: Date.now() + this.ttl, generation: 1 },
+        ...createIdleSession(id, mergedState),
+        token: record,
         generation: 1,
-        output: null,
-        error: null,
       };
       await this.save(session);
       this.logs.emit('info', 'session.created', { generation: session.generation, bootstrapped: true });
@@ -429,15 +409,18 @@ export class DjinnEngine<
 
   private async issue(session: Session, recordConversation = false, userInput?: Json): Promise<InteractionResult> {
     if (recordConversation && session.lastInteraction?.outcome !== 'selection_failed' && this.conversationLimit > 0) {
-      const text = (value: Json): string => typeof value === 'string' ? value
-        : value && !Array.isArray(value) && typeof value === 'object' && typeof value.message === 'string'
-          ? value.message : JSON.stringify(value);
-      session.conversation = this.boundConversation([...(session.conversation ?? []),
-        { role: 'user', content: text(userInput === undefined ? session.input : userInput) }, { role: 'assistant', content: text(session.output) }]);
-    } else session.conversation = this.boundConversation(session.conversation ?? []);
-    const token = `${session.id}.${randomBytes(32).toString('base64url')}`;
+      session.conversation = appendConversationTurn(
+        session.conversation,
+        userInput === undefined ? session.input : userInput,
+        session.output,
+        this.conversationLimit,
+      );
+    } else {
+      session.conversation = boundConversation(session.conversation ?? [], this.conversationLimit);
+    }
     session.generation += 1;
-    session.token = { hash: hash(token), expiresAt: Date.now() + this.ttl, generation: session.generation };
+    const { token, record } = mintToken(session.id, session.generation, this.ttl);
+    session.token = record;
     await this.save(session);
     this.logs.emit('debug', 'token.issued', { flowId: session.active?.flow ?? null, stepId: session.active?.position ?? null, generation: session.generation, ttlMs: this.ttl });
     return {
@@ -447,37 +430,11 @@ export class DjinnEngine<
   }
 
   private boundConversation(messages: ConversationMessage[]): ConversationMessage[] {
-    if (this.conversationLimit === 0) return [];
-    let remaining = 12_000;
-    const bounded: ConversationMessage[] = [];
-    for (let index = messages.length - 1; index >= 0 && bounded.length < this.conversationLimit && remaining > 0; index--) {
-      const message = messages[index]!;
-      const content = message.content.slice(0, Math.min(4_000, remaining));
-      if (!content) continue;
-      remaining -= content.length;
-      bounded.unshift({ role: message.role, content });
-    }
-    return bounded;
+    return boundConversation(messages, this.conversationLimit);
   }
 
   private validateFlow(flow: Flow<StepExtras, SubStepExtras, StateSchema>): Flow<StepExtras, SubStepExtras, StateSchema> {
-    if (!flow || typeof flow !== 'object' || typeof flow.id !== 'string' || !flow.id || !flow.steps || typeof flow.steps !== 'object' || !own(flow.steps, flow.initial)) {
-      throw new DjinnError('INVALID_FLOW', 'Flow IDs must be unique and initial steps must exist', 400);
-    }
-    for (const step of Object.values(flow.steps)) {
-      if (
-        !step ||
-        (step.instructions !== undefined && (typeof step.instructions !== 'string' || !step.instructions.trim())) ||
-        typeof step.onExecute !== 'function' ||
-        (step.onUndo !== undefined && typeof step.onUndo !== 'function')
-      ) {
-        throw new DjinnError('INVALID_FLOW', 'Every step needs onExecute, an optional onUndo function, and nonempty instructions if provided', 400);
-      }
-    }
-    if (flow.routable !== undefined && typeof flow.routable !== 'boolean') {
-      throw new DjinnError('INVALID_FLOW', 'Flow routable must be a boolean when provided', 400);
-    }
-    return { ...flow, steps: { ...flow.steps }, interrupts: { ...flow.interrupts } };
+    return validateFlowDefinition(flow);
   }
 
   private frame(flow: string, startStep?: string, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): Frame {
@@ -950,63 +907,18 @@ export class DjinnEngine<
   }
 
   private validateResumeResult(session: Session, result: ResumeResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
-    assertJson(result);
-    if (!result || typeof result !== 'object' || !['next', 'wait', 'complete'].includes(result.type)) {
-      throw new Error('Invalid resume result');
-    }
-    const next = result.type === 'next' ? result.step : result.type === 'wait' ? (result.resume ?? null) : null;
-    if (next !== null && !own(this.flow(session.active!.flow, extraFlow).steps, next)) {
-      throw new Error('Unknown resume transition target');
-    }
+    validateResumeTransition(this.flow(session.active!.flow, extraFlow), result);
   }
 
   private resolveNextStep(
     session: Session,
     extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
   ): string | null {
-    const flow = this.flow(session.active!.flow, extraFlow);
-    const current = session.active!.position;
-    if (!current) return null;
-    const keys = Object.keys(flow.steps);
-    const idx = keys.indexOf(current);
-    if (idx === -1 || idx + 1 >= keys.length) return null;
-    return keys[idx + 1]!;
+    return resolveSequentialNextStep(this.flow(session.active!.flow, extraFlow), session.active!.position);
   }
 
   private validateTransition(session: Session, result: StepResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
-    assertJson(result);
-    if (!validOutcome(result)) throw new Error('Invalid step result');
-    if (result.type === 'delegate') {
-      if (session.suspended.length >= 16) {
-        throw new Error('Maximum delegation depth exceeded');
-      }
-      const parentFlow = this.flow(session.active!.flow, extraFlow);
-      if (!own(parentFlow.steps, result.next)) {
-        throw new Error('Unknown delegation next step');
-      }
-      const targetFlowId = result.flow ?? session.active!.flow;
-      const targetFlow = this.flow(targetFlowId, extraFlow);
-      const targetStepId = result.step ?? targetFlow.initial;
-      if (!own(targetFlow.steps, targetStepId)) {
-        throw new Error('Unknown delegation target step');
-      }
-      return;
-    }
-    if (result.type === 'wait' && result.sensitive !== true) {
-      if (typeof result.instructions !== 'string' || !result.instructions.trim()) {
-        throw new Error('Wait transitions require nonempty instructions');
-      }
-    }
-    if (result.type === 'next' && result.step === undefined) {
-      if (this.resolveNextStep(session, extraFlow) === null) {
-        throw new Error('No next step available in flow');
-      }
-      return;
-    }
-    const next = result.type === 'next' ? (result.step ?? null) : result.type === 'wait' ? result.resume : null;
-    if (next !== null && !own(this.flow(session.active!.flow, extraFlow).steps, next)) {
-      throw new Error('Unknown transition target');
-    }
+    validateStepTransition(session, result, id => this.flow(id, extraFlow));
   }
 
   private apply(session: Session, result: StepResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
