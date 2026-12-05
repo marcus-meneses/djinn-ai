@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Djinn AI — Documentation</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="menu-toggle" class="icon-btn mobile-only" aria-label="Toggle navigation">☰</button>
+      <a href="#overview" class="brand">
+        <span class="brand-mark">◈</span>
+        <span class="brand-name">Djinn AI</span>
+        <span class="badge badge-version">v0.1.0</span>
+      </a>
+    </div>
+    <div class="topbar-right">
+      <div class="pkg-toggle" role="group" aria-label="Package manager">
+        <button class="pm-btn active" data-pm="npm">npm</button>
+        <button class="pm-btn" data-pm="yarn">yarn</button>
+      </div>
+      <button id="theme-toggle" class="icon-btn" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar">
+      <nav class="nav" id="sidebar-nav">
+        <div class="nav-group">
+          <div class="nav-group-title">Introduction</div>
+          <a class="nav-link" href="#overview">What is Djinn?</a>
+          <a class="nav-link" href="#install">Installation</a>
+          <a class="nav-link" href="#concepts">Main Concepts</a>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-title">Getting Started</div>
+          <a class="nav-link" href="#gs-flows">1. Flow &amp; Step App</a>
+          <a class="nav-link nav-sub" href="#gs-flows-def">Flows</a>
+          <a class="nav-link nav-sub" href="#gs-steps">Steps &amp; SubSteps</a>
+          <a class="nav-link nav-sub" href="#gs-returns">Return Modes</a>
+          <a class="nav-link nav-sub" href="#gs-hooks">Lifecycle Hooks</a>
+          <a class="nav-link" href="#gs-agent">2. Agent App</a>
+          <a class="nav-link nav-sub" href="#gs-tools">Tools</a>
+          <a class="nav-link nav-sub" href="#gs-toolboxes">Toolboxes</a>
+          <a class="nav-link" href="#gs-mcp-server">3. MCP Server Toolkit</a>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-title">API Reference</div>
+          <a class="nav-link" href="#ref-classes">Classes &amp; Methods</a>
+          <a class="nav-link" href="#ref-watchers">Event &amp; Watcher Index</a>
+        </div>
+      </nav>
+    </aside>
+
+    <main id="content" class="content" tabindex="-1"></main>
+  </div>
+
+  <script src="./data/overview.js"></script>
+  <script src="./data/concepts.js"></script>
+  <script src="./data/getting-started.js"></script>
+  <script src="./data/reference.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
