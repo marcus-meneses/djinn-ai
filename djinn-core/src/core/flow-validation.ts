@@ -1,13 +1,13 @@
 import { DjinnError } from './errors.js';
 import type { StateData, StateSchemaRecord } from './state.js';
-import type { Flow, ResumeResult, Session, StepResult } from './types.js';
+import type { Flow, FlowSession, ResumeResult, StepResult } from './types.js';
 import { assertJson, validOutcome } from './validation.js';
 
 const MAX_DELEGATION_DEPTH = 16;
 
 const own = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key);
 
-export function createIdleSession(id: string, state: StateData): Session {
+export function createIdleSession(id: string, state: StateData): FlowSession {
   return {
     version: 1,
     id,
@@ -90,7 +90,7 @@ export function validateStepTransition<
   SubStepExtras extends Record<string, unknown>,
   StateSchema extends StateSchemaRecord<StateSchema>,
 >(
-  session: Session,
+  session: FlowSession,
   result: StepResult,
   resolveFlow: (id: string) => Flow<StepExtras, SubStepExtras, StateSchema>,
 ): void {

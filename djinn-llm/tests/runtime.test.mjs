@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DjinnLlm, OpenAIModel, State, SybilError, JsonFileStore } from '../dist/index.js';
+import { DjinnLlm, OpenAIModel, State, SybilError, FlowStore, FileStoreAdapter } from '../dist/index.js';
 import express from 'express';
 
 const noop = async () => {};
@@ -34,7 +34,7 @@ const flow = (steps, extras = {}) => ({ id: 'main', description: 'Main task', in
 async function fixture(t, flows, model = choose, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'sybil-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const store = new JsonFileStore(directory);
+  const store = new FlowStore(new FileStoreAdapter(directory));
   return { directory, store, agent: runtime(model, flows, { store, ...options }) };
 }
 const expectCode = code => error => error instanceof SybilError && error.code === code;
@@ -63,7 +63,7 @@ test('wait, restart, token rotation, hash-only persistence, replay rejection', a
   assert.equal(first.status, 'waiting');
   const raw = await readFile(join(directory, `${first.sessionId}.json`), 'utf8');
   assert.ok(!raw.includes(first.token));
-  const restarted = runtime(choose, flows, { store: new JsonFileStore(directory) });
+  const restarted = runtime(choose, flows, { store: new FlowStore(new FileStoreAdapter(directory)) });
   const second = await restarted.interact({ token: first.token, input: 'Ada' });
   assert.equal(second.output, 'Ada'); assert.notEqual(first.token, second.token);
   await assert.rejects(agent.interact({ token: first.token, input: 'replay' }), expectCode('INVALID_TOKEN'));
@@ -77,7 +77,7 @@ test('concurrent requests across adapter instances consume token exactly once', 
   }) })];
   const { agent, directory } = await fixture(t, flows);
   const first = await agent.interact({ input: null });
-  const other = runtime(choose, flows, { store: new JsonFileStore(directory) });
+  const other = runtime(choose, flows, { store: new FlowStore(new FileStoreAdapter(directory)) });
   const results = await Promise.allSettled([agent, other].map(a => a.interact({ token: first.token, input: null })));
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1); assert.equal(calls, 1);
 });
@@ -318,7 +318,7 @@ test('ESM and CommonJS stores coordinate in the same process', async t => {
   const commonjs = new cjs.DjinnLlm({
     model: new cjs.OpenAIModel({ ...connection, fetch: withIntent(fetchFor(choose)) }),
     flows,
-    store: new cjs.JsonFileStore(directory),
+    store: new cjs.FlowStore(new cjs.FileStoreAdapter(directory)),
   });
   const first = await agent.interact({ input: null });
   const attempts = await Promise.allSettled([agent, commonjs].map(runtime => runtime.interact({ input: null, token: first.token })));
@@ -532,7 +532,7 @@ test('provider outages rotate tokens, preserve the waiting frame, and continue a
   await assert.rejects(agent.interact({ input: 'Ada', token: first.token }), expectCode('INVALID_TOKEN'));
   assert.equal(requests, 2);
   unavailable = false;
-  const restarted = new DjinnLlm({ model: new OpenAIModel({ ...connection, fetch: withIntent(transport) }), flows, store: new JsonFileStore(directory) });
+  const restarted = new DjinnLlm({ model: new OpenAIModel({ ...connection, fetch: withIntent(transport) }), flows, store: new FlowStore(new FileStoreAdapter(directory)) });
   const done = await restarted.interact({ input: 'Ada', token: failure.token });
   assert.equal(done.outcome, 'executed'); assert.equal(done.error, null); assert.equal(done.output, 'Ada'); assert.equal(executed, 1);
   assert.equal(requests, 3);

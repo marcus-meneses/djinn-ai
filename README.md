@@ -8,7 +8,7 @@ Transactional, crash-safe conversational flow, tool-calling, and MCP runtimes fo
 
 | Package | Path | Runtime Dependencies | Highlights |
 | --- | --- | --- | --- |
-| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, typed `State<Schema>`, `SessionStore`, `JsonFileStore`, `Logger`, `EventStream` (`.on()`), `Step` (optional `onUndo`), `SubStep`, `Step.*` & `Flow.*` transition helpers (`Step.next`, `Step.wait` with `sensitive: true`, `Flow.complete`, `Flow.fail`, `Flow.delegate`, `Flow.restart`), `routable: false`, `context.signal`, `context.emit`, optional Express middleware |
+| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, typed `State<Schema>`, `StoreAdapter`, `FileStoreAdapter`, `FlowStore`, `FlowSession`, `Logger`, `EventStream` (`.on()`), `Step` (optional `onUndo`), `SubStep`, `Step.*` & `Flow.*` transition helpers (`Step.next`, `Step.wait` with `sensitive: true`, `Flow.complete`, `Flow.fail`, `Flow.delegate`, `Flow.restart`), `routable: false`, `context.signal`, `context.emit`, optional Express middleware |
 | [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, per-instance rate limiting, SSE streaming via `.on()`, `model.respond()`, `model.eval()`, `model.rate()`, `model.act()`, `Mcp` client (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `CodeTool` (in-process), `Toolbox` |
 | [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `eval`, `noul`, `choice`, `score`), `.on()` streaming |
 | [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` constructor factory (`StatefulAgent` by default, `StatelessAgent` via `stateless: true`), `Agent.defaultTools` (`clarify`, `confirm` with `suspend: true`), serializable `history`, `maxTurns`, `maxToolResultBytes`, `.on()` live token/tool streaming |
@@ -21,7 +21,7 @@ Transactional, crash-safe conversational flow, tool-calling, and MCP runtimes fo
 
 - **Durable execution & crash recovery:** Step execution and compensation (`onUndo`, optional for read-only/prompt steps) are checkpointed before and after side effects. Clean business failures (`Flow.fail()`) automatically compensate previously completed steps while keeping the session healthy. Uncertain or failed external operations are never retried automatically; recovery is an explicit, trusted application operation (`recover()`, `rollback()`).
 - **Safe continuations & sensitive input:** Random opaque continuation tokens are hashed before persistence, consumed durably before work runs, and rotated on every accepted interaction. Waiting steps marked `sensitive: true` bypass LLM routing and redact input from persisted snapshots and conversation memory.
-- **Exclusive session serialization:** Operations on a session are serialized; `JsonFileStore` uses atomic file replacement (single-process Node.js).
+- **Exclusive session serialization:** Operations on a session are serialized through `StoreAdapter.exclusive`; `FileStoreAdapter` uses atomic file replacement (single-process Node.js) and is swappable with future adapters (e.g. Redis, Postgres) for both `FlowStore` and `AgentStore`.
 - **Typed JSON-only state & redacted diagnostics:** `State<Schema>` enforces compile-time schema keys and runtime JSON-compatibility with defensive cloning and closed-scope guards. Structured logs redact credentials and sensitive headers.
 - **Cooperative deadlines:** `interactionTimeoutMs` bounds model work and exposes `context.signal` (`AbortSignal`) to steps and substeps without abandoning in-flight side effects.
 - **Zero-ceremony streaming:** Register handlers once with `.on(event, handler)` (or pass per-call `onEvent` for HTTP SSE). Plain JSON HTTP calls are used by default; real SSE token streaming is enabled automatically on `respond()` and `act()` only when a `'text.delta'` or `'*'` listener is attached. Throwing listeners are isolated and never affect execution or token rotation.
@@ -33,7 +33,8 @@ import {
   ConsoleLogger,
   DjinnLlm,
   Flow,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   OpenAIModel,
   State,
   Step,
@@ -95,7 +96,7 @@ const greetingFlow: Flow<GreetingState> = {
 const djinn = new DjinnLlm({
   model,
   flows: [greetingFlow],
-  store: new JsonFileStore('./.djinn'),
+  store: new FlowStore(new FileStoreAdapter('./.djinn')),
   state: new State<GreetingState>(),
   logger: new ConsoleLogger(),
 });
@@ -213,7 +214,7 @@ For multi-user HTTP SSE endpoints, pass per-call `onEvent` to `interact({ input,
 For low-latency classification and routing without `ajv` or full LLM tool-calling overhead:
 
 ```ts
-import { DjinnDecision, JsonFileStore, TypesafeDecisionModel } from '@djinn-ai/decision';
+import { DjinnDecision, FlowStore, FileStoreAdapter, TypesafeDecisionModel } from '@djinn-ai/decision';
 
 const djinn = new DjinnDecision({
   model: new TypesafeDecisionModel({
@@ -222,7 +223,7 @@ const djinn = new DjinnDecision({
     apiKey: process.env.DECISION_API_KEY!,
   }),
   flows,
-  store: new JsonFileStore('./.djinn-decision'),
+  store: new FlowStore(new FileStoreAdapter('./.djinn-decision')),
 });
 ```
 

@@ -12,9 +12,9 @@ window.DJINN_DOCS.concepts = `
     A <code>Session</code> holds an active <code>Frame</code> (the currently running flow, its current step position, and its execution history), a <code>suspended</code> stack (for interruptions and delegations), and an <code>archive</code> of completed or terminated frames.
   </p>
   <ul>
-    <li>Every session operation is serialized via <code>SessionStore.exclusive(sessionId, fn)</code>.</li>
+    <li>Every session operation is serialized via <code>StoreAdapter.exclusive(sessionId, fn)</code>.</li>
     <li>Step execution and <code>onUndo</code> compensation are checkpointed to disk/storage <em>before and after</em> side effects run.</li>
-    <li><code>JsonFileStore</code> uses atomic file replacement (safe for single-process Node.js). Multi-process deployments implement the 3-method <code>SessionStore</code> abstract class.</li>
+    <li><code>FileStoreAdapter</code> uses atomic file replacement (safe for single-process Node.js) and plugs into both <code>FlowStore</code> and <code>AgentStore</code>. Multi-process deployments implement the 3-method schema-agnostic <code>StoreAdapter</code> abstract class (e.g., Redis or Postgres).</li>
   </ul>
 
   <h2>2. Typed JSON-Only State (<code>State&lt;Schema&gt;</code>)</h2>

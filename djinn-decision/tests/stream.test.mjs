@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   DjinnDecision,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   TypesafeDecisionModel,
   complete,
 } from '../dist/index.js';
@@ -40,7 +41,7 @@ test('DjinnDecision.on() emits workflow and custom events during normal interact
       },
     };
 
-    const runtime = new DjinnDecision({ flows: [flow], model, store: new JsonFileStore(dir) });
+    const runtime = new DjinnDecision({ flows: [flow], model, store: new FlowStore(new FileStoreAdapter(dir)) });
     const events = [];
     runtime.on('*', event => events.push(event.type));
 

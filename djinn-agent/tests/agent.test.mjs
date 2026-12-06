@@ -6,14 +6,15 @@ import { join } from 'node:path';
 import {
   DjinnError,
   DjinnLlm,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   LocalTool,
   Mcp,
   OpenAIModel,
   Toolbox,
   complete,
 } from '@djinn-ai/llm';
-import { Agent, JsonAgentStore, StatefulAgent, StatelessAgent } from '../dist/index.js';
+import { Agent, AgentStore, StatefulAgent, StatelessAgent } from '../dist/index.js';
 
 async function createTools() {
   const mcp = await Mcp.provide({
@@ -210,7 +211,7 @@ test('Agent runs cleanly inside a DjinnLlm step using context.model and context.
       },
     };
 
-    const runtime = new DjinnLlm({ flows: [flow], model, store: new JsonFileStore(dir) });
+    const runtime = new DjinnLlm({ flows: [flow], model, store: new FlowStore(new FileStoreAdapter(dir)) });
     const res = await runtime.interact({ input: 'Tell me about routing' });
     assert.equal(res.status, 'completed');
     assert.equal(res.output, 'Done researching routing.');
@@ -360,7 +361,7 @@ test('Agent forwards stream events through DjinnLlm.on() via context.emit during
       },
     };
 
-    const runtime = new DjinnLlm({ flows: [flow], model, store: new JsonFileStore(dir) });
+    const runtime = new DjinnLlm({ flows: [flow], model, store: new FlowStore(new FileStoreAdapter(dir)) });
     const events = [];
     runtime.on('*', event => events.push(event.type));
 
@@ -675,7 +676,7 @@ test('Agent sends native Gemini functionCall and functionResponse turns on Gemin
   ]);
 });
 
-test('Agent persists sessions with JsonAgentStore and resumes via sessionId across instances', async () => {
+test('Agent persists sessions with AgentStore + FileStoreAdapter and resumes via sessionId across instances', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'djinn-agent-store-'));
   try {
     const { CodeTool } = await import('@djinn-ai/llm');
@@ -686,7 +687,7 @@ test('Agent persists sessions with JsonAgentStore and resumes via sessionId acro
       handler: ({ size }) => ({ ordered: size }),
     });
     const toolbox = new Toolbox([orderTool]);
-    const store = new JsonAgentStore(dir);
+    const store = new AgentStore(new FileStoreAdapter(dir));
 
     const replies = [
       { choices: [{ message: { tool_calls: [{ type: 'function', function: { name: 'clarify', arguments: '{"question":"What size?"}' } }] } }] },

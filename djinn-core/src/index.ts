@@ -7,12 +7,14 @@ export type { StateData, StateSchemaRecord } from './core/state.js';
 export { InteractionDeadline } from './core/deadline.js';
 export { EventStream } from './core/stream.js';
 export type { StreamEvent, StreamEventType, StreamEventByType, StreamHandler } from './core/stream.js';
-export { assertJson, validateId, validateSession, validOutcome } from './core/validation.js';
-export { Step, Flow, SessionStore } from './core/types.js';
+export { assertJson, validateId, validateFlowSession, validOutcome } from './core/validation.js';
+export { Step, Flow } from './core/types.js';
 export { SubStep } from './core/substep.js';
 export { next, wait, complete, fail, delegate, restart } from './core/transitions.js';
 export type { NextOptions, WaitOptions, CompleteOptions, FailOptions, DelegateOptions } from './core/transitions.js';
-export { JsonFileStore } from './storage/json.js';
+export { StoreAdapter } from './storage/adapter.js';
+export { FileStoreAdapter } from './storage/file-store-adapter.js';
+export { FlowStore } from './storage/flow-store.js';
 export { createMiddleware } from './integrations/express.js';
 export type { LogHandler, LoggerInput } from './core/logger.js';
 export type {
@@ -43,10 +45,7 @@ export type {
   SubStepContext,
   ExecutionRecord,
   Frame,
-  Session,
-  StoredSession,
-  SessionValidator,
-  FlowStore,
+  FlowSession,
   Interaction,
   Execution,
   ExecutionResult,

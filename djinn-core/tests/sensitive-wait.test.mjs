@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import {
   DjinnEngine,
   Flow,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   Step,
 } from '../dist/index.js';
 
@@ -49,7 +50,7 @@ test('Step.wait({ sensitive: true }) bypasses router and never persists raw inpu
       },
     };
 
-    const store = new JsonFileStore(dir);
+    const store = new FlowStore(new FileStoreAdapter(dir));
     const engine = new DjinnEngine(
       {
         select: async () => {

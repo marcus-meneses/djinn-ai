@@ -7,7 +7,8 @@ import {
   DjinnDecision,
   DjinnError,
   Flow,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   TypesafeDecisionModel,
 } from '../dist/index.js';
 
@@ -60,7 +61,7 @@ test('DecisionModel.eval() and context.decision.eval() wrap noul() cleanly', asy
       },
     };
 
-    const runtime = new DjinnDecision({ flows: [gateFlow], model, store: new JsonFileStore(dir) });
+    const runtime = new DjinnDecision({ flows: [gateFlow], model, store: new FlowStore(new FileStoreAdapter(dir)) });
     const res = await runtime.interact({ input: 'check this' });
     assert.equal(res.status, 'completed');
     assert.equal(res.output, 'approved=false (0.12)');

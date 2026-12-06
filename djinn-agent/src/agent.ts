@@ -3,7 +3,6 @@ import {
   assertJson,
   DjinnError,
   EventStream,
-  SessionStore,
   validateId,
   type InteractionProblem,
   type Json,
@@ -12,7 +11,7 @@ import {
   type StreamHandler,
 } from '@djinn-ai/core';
 import { CodeTool, LlmModel, Toolbox, type ActMessage, type ModelAccess, type ToolCallResult } from '@djinn-ai/llm';
-import type { AgentStore } from './store.js';
+import { AgentStore } from './store.js';
 
 const DEFAULT_MAX_TURNS = 6;
 const MAX_ALLOWED_TURNS = 50;
@@ -77,7 +76,7 @@ export interface AgentOptions {
   defaultTools?: Toolbox;
   /** Natural-language instructions guiding the agent's goal and tool usage. */
   instructions: string;
-  /** Optional durable session store (e.g., `JsonAgentStore` or any `SessionStore<AgentSession>`). */
+  /** Optional durable session store (e.g., `new AgentStore(new FileStoreAdapter('./.djinn-agent'))`). */
   store?: AgentStore;
   /** Maximum act -> tool turns before failing with AGENT_MAX_TURNS (default 6, max 50). */
   maxTurns?: number;
@@ -294,8 +293,8 @@ export class StatelessAgent {
     if (options.defaultTools !== undefined && !(options.defaultTools instanceof Toolbox)) {
       throw new DjinnError('INVALID_TOOLBOX', 'Agent defaultTools must be a Toolbox instance', 400);
     }
-    if (options.store !== undefined && !(options.store instanceof SessionStore)) {
-      throw new DjinnError('INVALID_AGENT', 'Agent store must be a SessionStore instance', 400);
+    if (options.store !== undefined && !(options.store instanceof AgentStore)) {
+      throw new DjinnError('INVALID_AGENT', 'Agent store must be an AgentStore instance', 400);
     }
     if (typeof options.instructions !== 'string' || !options.instructions.trim()) {
       throw new DjinnError('INVALID_AGENT', 'Agent instructions must be a nonempty string', 400);

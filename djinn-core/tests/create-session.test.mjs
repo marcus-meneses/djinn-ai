@@ -8,7 +8,8 @@ import {
   DjinnEngine,
   DjinnError,
   Flow,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   State,
 } from '../dist/index.js';
 
@@ -45,7 +46,7 @@ function createRuntime(dir, { adapterCalls = { count: 0 }, state } = {}) {
 
   const engine = new DjinnEngine(adapter, {
     flows: [greetFlow],
-    store: new JsonFileStore(dir),
+    store: new FlowStore(new FileStoreAdapter(dir)),
     ...(state ? { state } : {}),
   });
 

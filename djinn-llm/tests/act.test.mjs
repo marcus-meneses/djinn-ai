@@ -7,7 +7,8 @@ import {
   DjinnError,
   DjinnLlm,
   GeminiModel,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   LocalTool,
   Mcp,
   OpenAIModel,
@@ -186,7 +187,7 @@ test('GeminiModel.act sanitizes schema for Gemini, validates args locally, and w
     const runtime = new DjinnLlm({
       flows: [flow],
       model,
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
     });
 
     const result = await runtime.interact({ input: 'Read README.md' });

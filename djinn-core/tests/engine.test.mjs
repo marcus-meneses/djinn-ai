@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DjinnEngine, DjinnError, JsonFileStore, State, SubStep } from '../dist/index.js';
+import { DjinnEngine, DjinnError, FlowStore, FileStoreAdapter, State, SubStep } from '../dist/index.js';
 
 function createTestAdapter(routeFn) {
   return {
@@ -53,7 +53,7 @@ test('DjinnEngine executes multi-step interact, wait, token rotation, substep, a
     const adapter = createTestAdapter(async ({ activeFlow }) =>
       activeFlow ? { type: 'continue' } : { type: 'flow', flow: 'greet' },
     );
-    const engine = new DjinnEngine(adapter, { flows: [flow], store: new JsonFileStore(dir) });
+    const engine = new DjinnEngine(adapter, { flows: [flow], store: new FlowStore(new FileStoreAdapter(dir)) });
 
     const first = await engine.interact({ input: 'hi' });
     assert.equal(first.status, 'waiting');
@@ -131,7 +131,7 @@ test('DjinnEngine supports headless execute(), rollback(), suspend/onResume, and
 
     const engine = new DjinnEngine(
       createTestAdapter(async ({ activeFlow }) => (activeFlow ? { type: 'continue' } : { type: 'no_match' })),
-      { flows: [mainFlow, sideFlow], store: new JsonFileStore(dir) },
+      { flows: [mainFlow, sideFlow], store: new FlowStore(new FileStoreAdapter(dir)) },
     );
 
     const exec1 = await engine.execute({ flow: 'main', input: 'start' });
@@ -206,7 +206,7 @@ test('State enforces JSON-only data, defensive cloning, clear/replace, template 
 
     const engine = new DjinnEngine(
       createTestAdapter(async () => ({ type: 'flow', flow: 'mutate' })),
-      { flows: [flow], store: new JsonFileStore(dir), state: template },
+      { flows: [flow], store: new FlowStore(new FileStoreAdapter(dir)), state: template },
     );
 
     const s1 = await engine.interact({ input: 'upgrade' });

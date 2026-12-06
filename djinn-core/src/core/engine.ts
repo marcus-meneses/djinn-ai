@@ -27,14 +27,13 @@ import type {
   RoutingDecision,
   RuntimeAdapter,
   RuntimeAdapterFactory,
-  Session,
-  SessionStore,
+  FlowSession,
   StepContext,
   StepResult,
 } from './types.js';
 import { DjinnError } from './errors.js';
-import { JsonFileStore } from '../storage/json.js';
-import { assertJson, validateId, validateSession } from './validation.js';
+import { FlowStore } from '../storage/flow-store.js';
+import { assertJson, validateFlowSession, validateId } from './validation.js';
 import { Diagnostics } from './diagnostics.js';
 import { InteractionDeadline } from './deadline.js';
 import { EventStream, type StreamEvent, type StreamEventByType, type StreamEventType, type StreamHandler } from './stream.js';
@@ -58,7 +57,7 @@ export class DjinnEngine<
 > {
   private readonly flows = new Map<string, Flow<StepExtras, SubStepExtras, StateSchema>>();
   private readonly executedFlows = new Map<string, Flow<StepExtras, SubStepExtras, StateSchema>>();
-  private readonly store: SessionStore;
+  private readonly store: FlowStore;
   private readonly ttl: number;
   private readonly interactionTimeoutMs: number | undefined;
   private readonly maxSteps: number;
@@ -86,7 +85,7 @@ export class DjinnEngine<
     this.adapter = typeof adapterOrFactory === 'function'
       ? adapterOrFactory({ deadline: this.deadline, logs: this.logs, stream: this.stream })
       : adapterOrFactory;
-    this.store = options.store ?? new JsonFileStore();
+    this.store = options.store ?? new FlowStore();
     this.interactionTimeoutMs = options.interactionTimeoutMs;
     if (this.interactionTimeoutMs !== undefined && (!Number.isSafeInteger(this.interactionTimeoutMs) || this.interactionTimeoutMs <= 0 || this.interactionTimeoutMs > 2_147_483_647)) {
       throw new DjinnError('INVALID_CONFIGURATION', 'Interaction timeout must be a positive integer up to 2147483647', 400);
@@ -156,7 +155,7 @@ export class DjinnEngine<
     const queued = Date.now();
     return this.logs.run({ sessionId: id }, () => this.store.exclusive(id, async () => {
       this.logs.emit('debug', 'session.lock.acquired', { waitMs: Date.now() - queued });
-      let session: Session;
+      let session: FlowSession;
       if (request.token !== undefined) {
         session = await this.load(id);
         verifySessionToken(request.token, session.token, id);
@@ -236,7 +235,7 @@ export class DjinnEngine<
     const queued = Date.now();
     return this.logs.run({ sessionId: id }, () => this.store.exclusive(id, async () => {
       this.logs.emit('debug', 'session.lock.acquired', { waitMs: Date.now() - queued });
-      let session: Session;
+      let session: FlowSession;
       if (request.sessionId !== undefined) {
         session = await this.load(id, 'SESSION_NOT_FOUND', 404);
         if (session.phase !== null || ['processing', 'failed', 'compensation_failed', 'recovery_required'].includes(session.status)) {
@@ -312,7 +311,7 @@ export class DjinnEngine<
         throw new DjinnError('SESSION_EXISTS', 'Session already exists', 409, id);
       }
       const { token, record } = mintToken(id, 1, this.ttl);
-      const session: Session = {
+      const session: FlowSession = {
         ...createIdleSession(id, mergedState),
         token: record,
         generation: 1,
@@ -382,11 +381,11 @@ export class DjinnEngine<
     return createMiddleware(request => this.interact(request), options);
   }
 
-  private async load(id: string, missingCode = 'INVALID_TOKEN', missingStatus = 401): Promise<Session> {
+  private async load(id: string, missingCode = 'INVALID_TOKEN', missingStatus = 401): Promise<FlowSession> {
     try {
       const session = await this.store.load(id);
       if (!session) throw new DjinnError(missingCode, 'Unknown session', missingStatus, id);
-      validateSession(session, id);
+      validateFlowSession(session, id);
       this.logs.emit('debug', 'session.loaded', { flowId: session.active?.flow ?? null, stepId: session.active?.position ?? null, status: session.status, phase: session.phase, generation: session.generation });
       return session;
     } catch (error) {
@@ -396,7 +395,7 @@ export class DjinnEngine<
     }
   }
 
-  private async save(session: Session): Promise<void> {
+  private async save(session: FlowSession): Promise<void> {
     const started = Date.now();
     try {
       assertJson(session); await this.store.save(session);
@@ -407,7 +406,7 @@ export class DjinnEngine<
     }
   }
 
-  private async issue(session: Session, recordConversation = false, userInput?: Json): Promise<InteractionResult> {
+  private async issue(session: FlowSession, recordConversation = false, userInput?: Json): Promise<InteractionResult> {
     if (recordConversation && session.lastInteraction?.outcome !== 'selection_failed' && this.conversationLimit > 0) {
       session.conversation = appendConversationTurn(
         session.conversation,
@@ -465,7 +464,7 @@ export class DjinnEngine<
     };
   }
 
-  private async select(session: Session): Promise<boolean> {
+  private async select(session: FlowSession): Promise<boolean> {
     const active = session.active?.flow ?? null;
     const permitted = [...this.flows.values()].filter(flow =>
       active === null
@@ -602,7 +601,7 @@ export class DjinnEngine<
   }
 
   private async handleClarify(
-    session: Session,
+    session: FlowSession,
     reason: 'clarification_required' | 'no_match',
     defaultOutput: string,
   ): Promise<boolean> {
@@ -658,7 +657,7 @@ export class DjinnEngine<
   }
 
   private async withContext<T>(
-    session: Session,
+    session: FlowSession,
     record: ExecutionRecord,
     operation: (context: StepContext<StepExtras, SubStepExtras, StateSchema>) => T | Promise<T>,
     extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
@@ -774,7 +773,7 @@ export class DjinnEngine<
   }
 
   private async withHookScope<T>(
-    session: Session,
+    session: FlowSession,
     instructions: string | undefined,
     buildContext: (extras: StepExtras, state: State<StateSchema>) => T,
     operation: (context: T) => unknown,
@@ -811,7 +810,7 @@ export class DjinnEngine<
   }
 
   private async withResumeContext(
-    session: Session,
+    session: FlowSession,
     interruptedBy: string,
     stepId: string,
     instructions: string | undefined,
@@ -836,7 +835,7 @@ export class DjinnEngine<
   }
 
   private async withClarifyContext(
-    session: Session,
+    session: FlowSession,
     reason: 'clarification_required' | 'no_match',
     stepId: string,
     instructions: string | undefined,
@@ -860,7 +859,7 @@ export class DjinnEngine<
   }
 
   private async withReselectContext(
-    session: Session,
+    session: FlowSession,
     stepId: string,
     instructions: string | undefined,
     operation: (context: ReselectContext<StepExtras, StateSchema>) => ReselectResult | void | Promise<ReselectResult | void>,
@@ -882,7 +881,7 @@ export class DjinnEngine<
   }
 
   private async withCancelContext(
-    session: Session,
+    session: FlowSession,
     reason: 'rollback' | 'interrupted' | 'restarted' | 'failed',
     interruptedBy: string | null,
     stepId: string,
@@ -906,22 +905,22 @@ export class DjinnEngine<
     ) as Promise<CancelResult | void>;
   }
 
-  private validateResumeResult(session: Session, result: ResumeResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
+  private validateResumeResult(session: FlowSession, result: ResumeResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
     validateResumeTransition(this.flow(session.active!.flow, extraFlow), result);
   }
 
   private resolveNextStep(
-    session: Session,
+    session: FlowSession,
     extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
   ): string | null {
     return resolveSequentialNextStep(this.flow(session.active!.flow, extraFlow), session.active!.position);
   }
 
-  private validateTransition(session: Session, result: StepResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
+  private validateTransition(session: FlowSession, result: StepResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
     validateStepTransition(session, result, id => this.flow(id, extraFlow));
   }
 
-  private apply(session: Session, result: StepResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
+  private apply(session: FlowSession, result: StepResult, extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>): void {
     if (result.type === 'delegate') {
       const parent = session.active!;
       const targetFlowId = result.flow ?? parent.flow;
@@ -954,7 +953,7 @@ export class DjinnEngine<
   }
 
   private async runSteps(
-    session: Session,
+    session: FlowSession,
     extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
     transientInput?: Json,
   ): Promise<void> {
@@ -1117,7 +1116,7 @@ export class DjinnEngine<
   }
 
   private async compensate(
-    session: Session,
+    session: FlowSession,
     reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' = 'rollback',
     interruptedBy: string | null = null,
     extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
@@ -1215,7 +1214,7 @@ export class DjinnEngine<
     return false;
   }
 
-  private async fail(session: Session, code: string, status: Session['status']): Promise<never> {
+  private async fail(session: FlowSession, code: string, status: FlowSession['status']): Promise<never> {
     this.logs.emit('error', 'execution.failed', { code, status, phase: session.phase, flowId: session.active?.flow ?? null, stepId: session.active?.position ?? null });
     session.status = status;
     session.error = code;

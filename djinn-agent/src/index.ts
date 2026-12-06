@@ -1,6 +1,6 @@
 export { Agent, StatefulAgent, StatelessAgent } from './agent.js';
-export { JsonAgentStore, validateAgentSession } from './store.js';
-export { EventStream, SessionStore, JsonFileStore } from '@djinn-ai/core';
+export { AgentStore, validateAgentSession } from './store.js';
+export { EventStream, StoreAdapter, FileStoreAdapter } from '@djinn-ai/core';
 export type {
   AgentConstructor,
   AgentFactoryOptions,
@@ -14,5 +14,5 @@ export type {
   AgentSuspend,
   AgentResult,
 } from './agent.js';
-export type { AgentSession, AgentStore } from './store.js';
+export type { AgentSession } from './store.js';
 export type { StreamEvent, StreamEventType, StreamEventByType, StreamHandler } from '@djinn-ai/core';

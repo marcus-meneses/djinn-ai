@@ -12,7 +12,7 @@ Bounded multi-turn tool-calling agent runner built on `@djinn-ai/core` and `@dji
   - `Agent.defaultTools` is a real `Toolbox` containing the built-in `clarify` and `confirm` tools (`suspend: true`). When the model calls any tool with `suspend: true` (built-in or custom), `run()` pauses immediately with `{ ok: true, status: 'suspended', value: { tool, args, turns, trace, history } }`.
   - Disable built-in tools with standard `Toolbox.disable()`: `new Agent({ ..., defaultTools: Agent.defaultTools.disable(['clarify', 'confirm']) })`.
 - **Optional durable session store (`store` + `sessionId`):**
-  - Pass `store: new JsonAgentStore('./.djinn-agent')` (or any custom `SessionStore<AgentSession>` / `AgentStore`) to persist conversation & tool history automatically under per-session exclusive locks.
+  - Pass `store: new AgentStore(new FileStoreAdapter('./.djinn-agent'))` (or `new AgentStore(customAdapter)` with any `StoreAdapter`) to persist conversation & tool history automatically under per-session exclusive locks.
   - `agent.run({ input, sessionId? })` auto-generates a `sessionId` when omitted and returns it on every result so multi-user Express/HTTP servers can resume sessions across requests without manual history plumbing.
 - **Live streaming via `.on()`:** Register `agent.on('agent.tool.start', ...)`, `agent.on('agent.tool.end', ...)`, and `agent.on('text.delta', ...)` once, then call `await agent.run({ input })` normally. Real SSE token streaming is used only when a `'text.delta'` or `'*'` listener is attached.
 

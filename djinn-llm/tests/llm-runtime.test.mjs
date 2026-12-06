@@ -8,7 +8,8 @@ import {
   OpenAIModel,
   GeminiModel,
   DjinnError,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   Logger,
 } from '../dist/index.js';
 
@@ -55,7 +56,7 @@ test('DjinnLlm uses unified { flows, model, store, logger } with OpenAIModel and
     const openaiRuntime = new DjinnLlm({
       flows: [flow],
       model: openaiModel,
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
       logger: new MemoryLogger(),
     });
     const res1 = await openaiRuntime.interact({ input: 'hi' });
@@ -85,7 +86,7 @@ test('DjinnLlm uses unified { flows, model, store, logger } with OpenAIModel and
     const geminiRuntime = new DjinnLlm({
       flows: [flow],
       model: geminiModel,
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
     });
     const res2 = await geminiRuntime.interact({ input: 'hi' });
     assert.equal(res2.status, 'completed');
@@ -133,8 +134,8 @@ test('Each LlmModel instance owns an isolated rate limiter', async () => {
       fetch: mockFetch,
     });
 
-    const runtimeA = new DjinnLlm({ flows: [flow], model: modelA, store: new JsonFileStore(dir) });
-    const runtimeB = new DjinnLlm({ flows: [flow], model: modelB, store: new JsonFileStore(dir) });
+    const runtimeA = new DjinnLlm({ flows: [flow], model: modelA, store: new FlowStore(new FileStoreAdapter(dir)) });
+    const runtimeB = new DjinnLlm({ flows: [flow], model: modelB, store: new FlowStore(new FileStoreAdapter(dir)) });
 
     // Trigger 429 cooldown on modelA.
     const failed = await runtimeA.interact({ input: 'ping' });

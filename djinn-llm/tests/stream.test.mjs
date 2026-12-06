@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import {
   DjinnLlm,
   GeminiModel,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   OpenAIModel,
   complete,
 } from '../dist/index.js';
@@ -150,7 +151,7 @@ test('DjinnLlm.on() automatically streams text.delta and workflow events during 
       },
     };
 
-    const runtime = new DjinnLlm({ flows: [flow], model, store: new JsonFileStore(dir) });
+    const runtime = new DjinnLlm({ flows: [flow], model, store: new FlowStore(new FileStoreAdapter(dir)) });
     const events = [];
     const deltas = [];
     runtime.on('*', event => events.push(event.type));

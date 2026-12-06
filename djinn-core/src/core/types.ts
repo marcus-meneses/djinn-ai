@@ -3,6 +3,7 @@ import type { Diagnostics } from './diagnostics.js';
 import type { InteractionDeadline } from './deadline.js';
 import type { LoggerInput } from './logger.js';
 import type { State, StateData, StateSchemaRecord } from './state.js';
+import type { FlowStore } from '../storage/flow-store.js';
 import type { EventStream, StreamEvent, StreamHandler } from './stream.js';
 import {
   complete,
@@ -282,7 +283,7 @@ export interface Frame {
   delegated?: boolean;
 }
 
-export interface Session {
+export interface FlowSession {
   version: 1;
   id: string;
   state: StateData;
@@ -303,27 +304,6 @@ export interface Session {
   /** Optional for compatibility with existing version-1 snapshots. */
   conversation?: ConversationMessage[];
 }
-
-export interface StoredSession {
-  id: string;
-}
-
-export type SessionValidator<TSession extends StoredSession = Session> = (
-  value: unknown,
-  id: string,
-) => asserts value is TSession;
-
-/** Lock must span the entire callback and exclude other users of this session.
- * save must replace a whole snapshot atomically. Neither implies side-effect atomicity.
- */
-export abstract class SessionStore<TSession extends StoredSession = Session> {
-  abstract exclusive<T>(id: string, operation: () => Promise<T>): Promise<T>;
-  abstract load(id: string): Promise<TSession | null>;
-  abstract save(session: TSession): Promise<void>;
-}
-
-/** Alias for flow session stores (SessionStore<Session>). */
-export type FlowStore = SessionStore<Session>;
 
 export interface Interaction {
   input: Json;
@@ -346,7 +326,7 @@ export interface Execution<
 
 export interface ExecutionResult {
   sessionId: string;
-  status: Session['status'];
+  status: FlowSession['status'];
   output: Json;
   result: Json;
 }
@@ -379,7 +359,7 @@ export interface InteractionOutcome {
 
 export interface InteractionResult extends InteractionOutcome {
   sessionId: string;
-  status: Session['status'];
+  status: FlowSession['status'];
   output: Json;
   token: string;
 }
@@ -394,7 +374,7 @@ export interface DjinnEngineOptions<
   logger?: LoggerInput;
   /** Optional shared EventStream for registering out-of-band stream listeners. */
   stream?: EventStream;
-  store?: SessionStore;
+  store?: FlowStore;
   tokenTtlMs?: number;
   /** Optional cooperative budget for waits/HTTP and starting application operations. */
   interactionTimeoutMs?: number;

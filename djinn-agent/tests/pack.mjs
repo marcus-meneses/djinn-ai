@@ -25,9 +25,9 @@ try {
     },
   }));
   run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', join(temporary, packedAgent.filename)]);
-  await writeFile(join(temporary, 'esm.mjs'), `import { Agent, StatefulAgent, StatelessAgent, JsonAgentStore } from '@djinn-ai/agent';
-    if (typeof Agent !== 'function' || typeof StatefulAgent !== 'function' || typeof StatelessAgent !== 'function' || typeof JsonAgentStore !== 'function') throw Error('ESM Agent exports missing');`);
+  await writeFile(join(temporary, 'esm.mjs'), `import { Agent, StatefulAgent, StatelessAgent, AgentStore, FileStoreAdapter, StoreAdapter } from '@djinn-ai/agent';
+    if (typeof Agent !== 'function' || typeof StatefulAgent !== 'function' || typeof StatelessAgent !== 'function' || typeof AgentStore !== 'function' || typeof FileStoreAdapter !== 'function' || typeof StoreAdapter !== 'function') throw Error('ESM Agent exports missing');`);
   run(process.execPath, ['esm.mjs']);
-  run(process.execPath, ['-e', "const { Agent, StatefulAgent, StatelessAgent, JsonAgentStore } = require('@djinn-ai/agent'); if (typeof Agent !== 'function' || typeof StatefulAgent !== 'function' || typeof StatelessAgent !== 'function' || typeof JsonAgentStore !== 'function') throw Error('CJS Agent exports missing');"]);
+  run(process.execPath, ['-e', "const { Agent, StatefulAgent, StatelessAgent, AgentStore, FileStoreAdapter, StoreAdapter } = require('@djinn-ai/agent'); if (typeof Agent !== 'function' || typeof StatefulAgent !== 'function' || typeof StatelessAgent !== 'function' || typeof AgentStore !== 'function' || typeof FileStoreAdapter !== 'function' || typeof StoreAdapter !== 'function') throw Error('CJS Agent exports missing');"]);
   console.log('djinn-agent package check passed: clean tarball, ESM/CJS verified.');
 } finally { await rm(temporary, { recursive: true, force: true }); }

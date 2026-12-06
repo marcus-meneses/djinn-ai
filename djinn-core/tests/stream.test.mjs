@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import {
   DjinnEngine,
   EventStream,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   complete,
   delegate,
   wait,
@@ -19,7 +20,7 @@ function createEngine(dir, flows, route, stream) {
       createStepExtras: () => ({}),
       createSubStepExtras: () => ({}),
     },
-    { flows, store: new JsonFileStore(dir), ...(stream ? { stream } : {}) },
+    { flows, store: new FlowStore(new FileStoreAdapter(dir)), ...(stream ? { stream } : {}) },
   );
 }
 

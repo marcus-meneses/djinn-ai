@@ -1,9 +1,10 @@
 import {
   assertJson,
   DjinnError,
-  JsonFileStore,
-  SessionStore,
+  FileStoreAdapter,
+  StoreAdapter,
   validateId,
+  type Json,
 } from '@djinn-ai/core';
 import type { AgentHistoryEntry } from './agent.js';
 
@@ -13,9 +14,6 @@ export interface AgentSession {
   history: AgentHistoryEntry[];
   updatedAt: string;
 }
-
-/** Alias for durable agent session stores (SessionStore<AgentSession>). */
-export type AgentStore = SessionStore<AgentSession>;
 
 export function validateAgentSession(value: unknown, id: string): asserts value is AgentSession {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -42,9 +40,33 @@ export function validateAgentSession(value: unknown, id: string): asserts value 
   }
 }
 
-/** Single-process JSON file store for durable Agent sessions. */
-export class JsonAgentStore extends JsonFileStore<AgentSession> {
-  constructor(directory = '.djinn/agent-sessions') {
-    super(directory, validateAgentSession);
+/** Domain store for AgentSession persistence, backed by any swappable StoreAdapter. */
+export class AgentStore {
+  readonly adapter: StoreAdapter;
+
+  constructor(adapter: StoreAdapter = new FileStoreAdapter('.djinn/agent-sessions')) {
+    if (!(adapter instanceof StoreAdapter)) {
+      throw new DjinnError('INVALID_STORE', 'AgentStore requires a StoreAdapter instance', 400);
+    }
+    this.adapter = adapter;
+  }
+
+  exclusive<T>(id: string, operation: () => Promise<T>): Promise<T> {
+    validateId(id);
+    return this.adapter.exclusive(id, operation);
+  }
+
+  async load(id: string): Promise<AgentSession | null> {
+    validateId(id);
+    const raw = await this.adapter.load(id);
+    if (raw === null) return null;
+    validateAgentSession(raw, id);
+    return raw;
+  }
+
+  async save(session: AgentSession): Promise<void> {
+    validateId(session.id);
+    validateAgentSession(session, session.id);
+    await this.adapter.save(session.id, session as unknown as Json);
   }
 }

@@ -24,7 +24,8 @@ window.DJINN_DOCS.gettingStarted = `
         <pre><code class="lang-ts">import {
   DjinnLlm,
   Flow,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   OpenAIModel,
   State,
   Step,
@@ -85,7 +86,7 @@ const djinn = new DjinnLlm<GreetingState>({
     apiKey: process.env.LLM_API_KEY!,
   }),
   flows: [new GreetingFlow()],
-  store: new JsonFileStore('./.djinn'),
+  store: new FlowStore(new FileStoreAdapter('./.djinn')),
   state: new State<GreetingState>(),
 });
 
@@ -103,7 +104,8 @@ const turn2 = await djinn.interact({ input: 'Ada', token: turn1.token });</code>
         <pre><code class="lang-ts">import {
   DjinnDecision,
   Flow,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   State,
   Step,
   TypesafeDecisionModel,
@@ -156,7 +158,7 @@ const djinn = new DjinnDecision<TicketState>({
     apiKey: process.env.DECISION_API_KEY!,
   }),
   flows: [new SupportFlow()],
-  store: new JsonFileStore('./.djinn-decision'),
+  store: new FlowStore(new FileStoreAdapter('./.djinn-decision')),
   state: new State<TicketState>(),
 });
 

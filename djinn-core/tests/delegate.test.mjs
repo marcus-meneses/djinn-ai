@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DjinnEngine, JsonFileStore } from '../dist/index.js';
+import { DjinnEngine, FlowStore, FileStoreAdapter } from '../dist/index.js';
 
 function createEngine(flows, store, select) {
   return new DjinnEngine(
@@ -93,7 +93,7 @@ test('flow-wise delegation suspends parent, runs multi-step child across restart
     };
 
     const select = async ({ activeFlow }) => (activeFlow ? { type: 'continue' } : { type: 'flow', flow: 'order' });
-    const store = new JsonFileStore(dir);
+    const store = new FlowStore(new FileStoreAdapter(dir));
     const engine1 = createEngine([orderFlow, authFlow], store, select);
 
     // Turn 1: order.checkout delegates to auth.send_otp which waits for user OTP.
@@ -110,7 +110,7 @@ test('flow-wise delegation suspends parent, runs multi-step child across restart
     assert.equal(mid.suspended[0].delegated, true);
 
     // Turn 2 (after restart): user submits OTP -> auth completes -> order.finalize runs automatically!
-    const engine2 = createEngine([orderFlow, authFlow], new JsonFileStore(dir), select);
+    const engine2 = createEngine([orderFlow, authFlow], new FlowStore(new FileStoreAdapter(dir)), select);
     const r2 = await engine2.interact({ input: '482910', token: r1.token });
     assert.equal(r2.status, 'completed');
     assert.equal(r2.output, 'Order confirmed for keyboard (verified=true)');
@@ -196,7 +196,7 @@ test('step-wise delegation supports targeting a specific step in another flow or
       },
     };
 
-    const engine = createEngine([mainFlow, mathFlow], new JsonFileStore(dir), async () => ({ type: 'flow', flow: 'main' }));
+    const engine = createEngine([mainFlow, mathFlow], new FlowStore(new FileStoreAdapter(dir)), async () => ({ type: 'flow', flow: 'main' }));
     const res = await engine.interact({ input: 'go' });
     assert.equal(res.status, 'completed');
     assert.equal(res.output, 'Result=42');
@@ -236,7 +236,7 @@ test('nested delegation preserves falsy results and rollback clears delegated st
       },
     };
 
-    const store = new JsonFileStore(dir);
+    const store = new FlowStore(new FileStoreAdapter(dir));
     const engine = createEngine([flowA, flowB, flowC], store, async () => ({ type: 'flow', flow: 'a' }));
     const res = await engine.interact({ input: 'run' });
     assert.equal(res.status, 'completed');
@@ -280,7 +280,7 @@ test('nested delegation preserves falsy results and rollback clears delegated st
 test('delegate rejects invalid targets and enforces max delegation depth', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'djinn-core-delegate-guard-'));
   try {
-    const store = new JsonFileStore(dir);
+    const store = new FlowStore(new FileStoreAdapter(dir));
     const badCases = [
       { type: 'delegate', flow: 'missing_flow', next: 'done' },
       { type: 'delegate', flow: 'main', step: 'missing_step', next: 'done' },
@@ -342,7 +342,7 @@ test('routable: false hides helper flows from idle routing while still allowing 
       },
     };
 
-    const engine = createEngine([parent, helper], new JsonFileStore(dir), async ({ activeFlow, flows }) => {
+    const engine = createEngine([parent, helper], new FlowStore(new FileStoreAdapter(dir)), async ({ activeFlow, flows }) => {
       if (activeFlow === null) {
         seenIdleFlows.push(flows.map(f => f.id));
         return { type: 'flow', flow: 'order' };

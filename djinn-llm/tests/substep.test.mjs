@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DjinnLlm, OpenAIModel, SubStep, JsonFileStore } from '../dist/index.js';
+import { DjinnLlm, OpenAIModel, SubStep, FlowStore, FileStoreAdapter } from '../dist/index.js';
 
 const connection = { model: 'substep-test', baseURL: 'https://fixture.invalid/v1', rateLimit: false };
 const route = flow => Response.json({ choices: [{ message: { tool_calls: [{ type: 'function', function: { name: flow === null ? 'continue' : `select_${flow}`, arguments: '{}' } }] } }] });
@@ -13,7 +13,7 @@ const flow = step => ({ id: 'main', description: 'Main task', initial: 'parent',
 async function fixture(t, flows, fetch = async () => route('main')) {
   const directory = await mkdtemp(join(tmpdir(), 'sybil-substep-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const store = new JsonFileStore(directory);
+  const store = new FlowStore(new FileStoreAdapter(directory));
   const entries = [];
   const wrappedFetch = withIntent(fetch);
   const makeAgent = (modelOverrides = {}) => new DjinnLlm({

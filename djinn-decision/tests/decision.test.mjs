@@ -8,7 +8,8 @@ import {
   TypesafeDecisionModel,
   GeminiDecisionModel,
   DjinnError,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   Logger,
   SubStep,
 } from '../dist/index.js';
@@ -108,7 +109,7 @@ test('DjinnDecision uses unified { flows, model, store, logger } constructor', a
         baseURL: 'https://decision.test/v1',
         fetch: async () => Response.json(responses.shift()),
       }),
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
       logger: new MemoryLogger(),
     });
 

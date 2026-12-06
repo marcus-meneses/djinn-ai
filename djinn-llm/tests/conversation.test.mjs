@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DjinnLlm, OpenAIModel, JsonFileStore } from '../dist/index.js';
+import { DjinnLlm, OpenAIModel, FlowStore, FileStoreAdapter } from '../dist/index.js';
 
 const modelConfig = { model: 'conversation-test', baseURL: 'https://fixture.invalid/v1', rateLimit: false };
 const flows = [{ id: 'main', description: 'Main', initial: 'reply', steps: {
@@ -14,7 +14,7 @@ const flows = [{ id: 'main', description: 'Main', initial: 'reply', steps: {
 async function fixture(t, options = {}, catalog = flows) {
   const directory = await mkdtemp(join(tmpdir(), 'sybil-conversation-unit-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const store = new JsonFileStore(directory); const prompts = [];
+  const store = new FlowStore(new FileStoreAdapter(directory)); const prompts = [];
   const fetchFn = withIntent(async (_url, init) => {
     const body = JSON.parse(init.body); const context = routingContext(body); prompts.push(context);
     return routingResponse(body, context.activeFlow ? null : 'main');

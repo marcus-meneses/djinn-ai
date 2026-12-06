@@ -2,7 +2,7 @@ import { withIntent } from './routing.mjs';
 import { routingContext, routingResponse } from './routing.mjs';
 import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DjinnLlm, OpenAIModel, JsonFileStore } from '../../dist/index.js';
+import { DjinnLlm, OpenAIModel, FlowStore, FileStoreAdapter } from '../../dist/index.js';
 
 export async function effects(directory) {
   const raw = await readFile(join(directory, 'effects.jsonl'), 'utf8').catch(error => {
@@ -12,7 +12,7 @@ export async function effects(directory) {
 }
 
 export function crashRuntime(directory, scenario, checkpoint = async () => {}) {
-  const base = new JsonFileStore(join(directory, 'sessions'));
+  const base = new FlowStore(new FileStoreAdapter(join(directory, 'sessions')));
   const pause = async (name, sessionId, executionId) => {
     if (scenario === name) await checkpoint({ sessionId, executionId });
   };

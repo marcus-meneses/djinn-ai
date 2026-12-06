@@ -7,7 +7,8 @@ import {
   DjinnError,
   DjinnLlm,
   Flow,
-  JsonFileStore,
+  FlowStore,
+  FileStoreAdapter,
   OpenAIModel,
   Step,
 } from '../dist/index.js';
@@ -133,7 +134,7 @@ test('context.model.eval() and context.model.rate() work cleanly inside DjinnLlm
       },
     };
 
-    const runtime = new DjinnLlm({ flows: [reviewFlow], model, store: new JsonFileStore(dir) });
+    const runtime = new DjinnLlm({ flows: [reviewFlow], model, store: new FlowStore(new FileStoreAdapter(dir)) });
     const res = await runtime.interact({ input: 'Thank you for your help!' });
     assert.equal(res.status, 'completed');
     assert.equal(res.output, 'Approved (9/10): Very clear.');

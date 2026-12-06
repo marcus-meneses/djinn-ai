@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { DjinnError } from './errors.js';
-import type { Session } from './types.js';
+import type { FlowSession } from './types.js';
 import { validateId } from './validation.js';
 
 const TOKEN_FORMAT = /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/;
@@ -13,7 +13,7 @@ export function mintToken(
   sessionId: string,
   generation: number,
   ttlMs: number,
-): { token: string; record: NonNullable<Session['token']> } {
+): { token: string; record: NonNullable<FlowSession['token']> } {
   const token = `${sessionId}.${randomBytes(32).toString('base64url')}`;
   return {
     token,
@@ -40,7 +40,7 @@ export function parseTokenSessionId(token: unknown): string {
 
 export function verifySessionToken(
   token: string,
-  expected: Session['token'],
+  expected: FlowSession['token'],
   sessionId: string,
 ): void {
   if (!expected || !timingSafeEqual(Buffer.from(expected.hash, 'hex'), Buffer.from(hashToken(token), 'hex'))) {

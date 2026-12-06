@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DjinnLlm, OpenAIModel, JsonFileStore } from '../dist/index.js';
+import { DjinnLlm, OpenAIModel, FlowStore, FileStoreAdapter } from '../dist/index.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reply = content => Response.json({ choices: [{ message: { content } }] });
@@ -78,7 +78,7 @@ for (const active of [false, true]) {
   test(`clarification ${active ? 'while waiting' : 'while idle'} is a normal durable outcome`, async t => {
     const directory = await mkdtemp(join(tmpdir(), 'sybil-clarification-'));
     t.after(() => rm(directory, { recursive: true, force: true }));
-    const store = new JsonFileStore(directory);
+    const store = new FlowStore(new FileStoreAdapter(directory));
     let mode = active ? 'select_main' : 'clarify'; let executions = 0;
     const flow = waiting();
     const original = flow.steps.finish.onExecute;
@@ -98,7 +98,7 @@ for (const active of [false, true]) {
       assert.notEqual(clarified.token, first.token);
       await assert.rejects(agent.interact({ input: 'replay', token: first.token }), error => error.code === 'INVALID_TOKEN');
       mode = 'continue';
-      const restarted = new DjinnLlm({ model: model({ fetch }), flows: [flow], store: new JsonFileStore(directory) });
+      const restarted = new DjinnLlm({ model: model({ fetch }), flows: [flow], store: new FlowStore(new FileStoreAdapter(directory)) });
       assert.equal((await restarted.interact({ input: 'Ada', token: clarified.token })).output, 'Ada');
       assert.equal(executions, 1);
     }

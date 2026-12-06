@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Djinn, OpenAIModel, JsonFileStore } from '../dist/index.js';
+import { Djinn, OpenAIModel, FlowStore, FileStoreAdapter } from '../dist/index.js';
 import { routingContext, routingResponse, withIntent } from './fixtures/routing.mjs';
 
 const modelConfig = { model: 'stub', baseURL: 'https://model.example/v1', apiKey: 'k', rateLimit: false };
@@ -76,7 +76,7 @@ test('djinn-core onResume composes wait output, persists interruptedBy, and neve
         }),
       }),
       flows: [cancelFlow, smalltalkFlow],
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
     });
 
     const r1 = await djinn.interact({ input: 'cancel' });
@@ -167,7 +167,7 @@ test('djinn-core onResume supports stepping back via next and finishing via comp
         }),
       }),
       flows: [mainFlow, interruptFlow],
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
     });
 
     const r1 = await djinn.interact({ input: 'start' });
@@ -224,7 +224,7 @@ test('djinn-core onClarify handles clarification_required and no_match on waitin
         }),
       }),
       flows: [flow],
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
     });
 
     const r1 = await djinn.interact({ input: 'start' });
@@ -298,7 +298,7 @@ test('djinn-core restarting a flow midway triggers onUndo rollback and onCancel 
         }),
       }),
       flows: [flow],
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
     });
 
     const r1 = await djinn.interact({ input: 'start order' });
@@ -374,7 +374,7 @@ test('djinn-core onReselect can absorb panic retyping with wait or run maintenan
         }),
       }),
       flows: [flow],
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
     });
 
     const r1 = await djinn.interact({ input: 'start' });
@@ -432,7 +432,7 @@ test('djinn-core accepts plain Step objects and Step class instances interchange
         fetch: withIntent(async (_url, init) => routingResponse(JSON.parse(init.body), 'interop')),
       }),
       flows: [flow],
-      store: new JsonFileStore(dir),
+      store: new FlowStore(new FileStoreAdapter(dir)),
     });
 
     const res = await djinn.interact({ input: 'go' });

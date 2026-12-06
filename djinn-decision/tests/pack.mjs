@@ -20,15 +20,15 @@ try {
     overrides: { '@djinn-ai/core': `file:${join(temporary, packedCore.filename)}` },
   }));
   run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', join(temporary, packedDecision.filename)]);
-  await writeFile(join(temporary, 'esm.mjs'), `import { DjinnDecision, TypesafeDecisionModel, JsonFileStore } from '@djinn-ai/decision';
+  await writeFile(join(temporary, 'esm.mjs'), `import { DjinnDecision, TypesafeDecisionModel, FlowStore, FileStoreAdapter, StoreAdapter } from '@djinn-ai/decision';
     const flow = { id: 'hello', description: 'hello', initial: 'start', steps: { start: { instructions: 'Say ok.', onExecute: () => ({ type: 'complete', output: 'ok' }), onUndo() {} } } };
     const result = await new DjinnDecision({
       flows: [flow],
       model: new TypesafeDecisionModel({ model: 'decision-latest', fetch: async () => Response.json({ answers: { routing: { value: 'select_hello', probabilities: { select_hello: 0.99 } }, is_ambiguous: { probability: 0.01 } } }) }),
-      store: new JsonFileStore('./sessions'),
+      store: new FlowStore(new FileStoreAdapter('./sessions')),
     }).interact({ input: 'hi' });
-    if (result.output !== 'ok') throw Error('ESM failed');`);
+    if (result.output !== 'ok' || typeof StoreAdapter !== 'function') throw Error('ESM failed');`);
   run(process.execPath, ['esm.mjs']);
-  run(process.execPath, ['-e', "const { DjinnDecision, TypesafeDecisionModel, GeminiDecisionModel, JsonFileStore, Logger } = require('@djinn-ai/decision'); if (!DjinnDecision || !TypesafeDecisionModel || !GeminiDecisionModel || !JsonFileStore || !Logger) throw Error('CJS failed'); for (const dep of ['express', 'ajv']) { try { require.resolve(dep); throw Error(dep + ' unexpectedly installed'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; } }"]);
+  run(process.execPath, ['-e', "const { DjinnDecision, TypesafeDecisionModel, GeminiDecisionModel, FlowStore, FileStoreAdapter, StoreAdapter, Logger } = require('@djinn-ai/decision'); if (!DjinnDecision || !TypesafeDecisionModel || !GeminiDecisionModel || !FlowStore || !FileStoreAdapter || !StoreAdapter || !Logger) throw Error('CJS failed'); for (const dep of ['express', 'ajv']) { try { require.resolve(dep); throw Error(dep + ' unexpectedly installed'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; } }"]);
   console.log('djinn-decision package check passed: clean tarball, zero third-party deps (no ajv/express), ESM/CJS verified.');
 } finally { await rm(temporary, { recursive: true, force: true }); }

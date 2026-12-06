@@ -1,4 +1,4 @@
-import type { Session } from './types.js';
+import type { FlowSession } from './types.js';
 import { DjinnError } from './errors.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -18,10 +18,10 @@ export function assertJson(value: unknown, seen = new Set<object>()): void {
   seen.delete(value);
 }
 
-export function validateSession(value: unknown, id: string): asserts value is Session {
-  const s = value as Session;
+export function validateFlowSession(value: unknown, id: string): asserts value is FlowSession {
+  const s = value as FlowSession;
   if (!s || s.version !== 1) throw new DjinnError('SCHEMA_VERSION', 'Unsupported session schema; migrate before resuming', 409, id);
-  const validFrame = (frame: Session['active']): boolean => !!frame && typeof frame === 'object' &&
+  const validFrame = (frame: FlowSession['active']): boolean => !!frame && typeof frame === 'object' &&
     typeof frame.id === 'string' && typeof frame.flow === 'string' &&
     (frame.position === null || typeof frame.position === 'string') &&
     ['active', 'suspended', 'completed', 'terminated'].includes(frame.status) &&
