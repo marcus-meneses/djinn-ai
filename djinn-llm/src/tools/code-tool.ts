@@ -30,10 +30,13 @@ export interface CodeToolOptions<
 > {
   name: string;
   description: string;
-  handler: CodeToolHandler<TArgs, TResult>;
+  /** Execution handler; optional when `suspend: true`. */
+  handler?: CodeToolHandler<TArgs, TResult>;
   inputSchema?: ToolInputSchema;
   timeoutMs?: number;
   annotations?: ToolAnnotations;
+  /** When true, calling this tool inside an Agent suspends the loop instead of executing a handler. Defaults to false. */
+  suspend?: boolean;
 }
 
 /** @deprecated Use CodeToolOptions instead. */
@@ -87,6 +90,7 @@ export class CodeTool<
 > {
   readonly name: string;
   readonly description: string;
+  readonly suspend: boolean;
   private readonly handler: CodeToolHandler;
   private readonly schema: ToolInputSchema;
   private readonly validateArgs: ValidateFunction<Record<string, Json>>;
@@ -103,7 +107,14 @@ export class CodeTool<
     if (typeof options.description !== 'string' || !options.description.trim()) {
       throw new DjinnError('INVALID_TOOL', 'Tool description must be a nonempty string', 400);
     }
-    if (typeof options.handler !== 'function') {
+    if (options.suspend !== undefined && typeof options.suspend !== 'boolean') {
+      throw new DjinnError('INVALID_TOOL', 'Tool suspend must be a boolean', 400);
+    }
+    const suspend = options.suspend === true;
+    if (options.handler !== undefined && typeof options.handler !== 'function') {
+      throw new DjinnError('INVALID_TOOL', 'Tool handler must be a function', 400);
+    }
+    if (!suspend && typeof options.handler !== 'function') {
       throw new DjinnError('INVALID_TOOL', 'Tool handler must be a function', 400);
     }
     const inputSchema = validateInputSchema(options.inputSchema);
@@ -118,7 +129,8 @@ export class CodeTool<
 
     this.name = options.name;
     this.description = options.description.trim();
-    this.handler = options.handler as unknown as CodeToolHandler;
+    this.suspend = suspend;
+    this.handler = (options.handler ?? (() => null)) as unknown as CodeToolHandler;
     this.schema = inputSchema;
     this.validateArgs = validateArgs;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

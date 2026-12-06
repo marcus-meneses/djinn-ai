@@ -5,6 +5,15 @@ Bounded multi-turn tool-calling agent runner built on `@djinn-ai/core` and `@dji
 `Agent` runs cleanly either **standalone** (with `OpenAIModel` / `GeminiModel`) or **inside any `DjinnLlm` / `DjinnDecision` `Step` / `SubStep`** (with `context.model`, `context.signal`, and `context.emit`), without duplicating the flow engine or silently retrying failed external tool calls.
 
 - **Bounded execution:** `maxTurns` (default `6`, max `50`), `maxToolResultBytes` (default `24 KiB`, UTF-8-safe truncation in model `toolHistory` while keeping full payloads on `trace`), and cooperative `AbortSignal`.
+- **Stateful & stateless modes via `new Agent(options)`:**
+  - `new Agent({ ... })` (default, or `stateless: false`) returns a **`StatefulAgent`** that retains conversation & tool `history` across `run()` calls (`agent.history`, `agent.reset()`, hydrate via `options.history`, guards against overlapping concurrent calls with `AGENT_BUSY`).
+  - `new Agent({ ..., stateless: true })` returns a concurrency-safe **`StatelessAgent`** (safe to share across concurrent Express requests; pass/receive serializable `history` via `run({ input, history })`).
+- **Built-in `Agent.defaultTools` & suspending tools (`suspend: true`):**
+  - `Agent.defaultTools` is a real `Toolbox` containing the built-in `clarify` and `confirm` tools (`suspend: true`). When the model calls any tool with `suspend: true` (built-in or custom), `run()` pauses immediately with `{ ok: true, status: 'suspended', value: { tool, args, turns, trace, history } }`.
+  - Disable built-in tools with standard `Toolbox.disable()`: `new Agent({ ..., defaultTools: Agent.defaultTools.disable(['clarify', 'confirm']) })`.
+- **Optional durable session store (`store` + `sessionId`):**
+  - Pass `store: new JsonAgentStore('./.djinn-agent')` (or any custom `SessionStore<AgentSession>` / `AgentStore`) to persist conversation & tool history automatically under per-session exclusive locks.
+  - `agent.run({ input, sessionId? })` auto-generates a `sessionId` when omitted and returns it on every result so multi-user Express/HTTP servers can resume sessions across requests without manual history plumbing.
 - **Live streaming via `.on()`:** Register `agent.on('agent.tool.start', ...)`, `agent.on('agent.tool.end', ...)`, and `agent.on('text.delta', ...)` once, then call `await agent.run({ input })` normally. Real SSE token streaming is used only when a `'text.delta'` or `'*'` listener is attached.
 
 ## Usage

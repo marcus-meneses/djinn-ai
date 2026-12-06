@@ -26,6 +26,8 @@ export interface LocalToolOptions {
   inputSchema?: ToolInputSchema;
   timeoutMs?: number;
   annotations?: ToolAnnotations;
+  /** When true, calling this tool inside an Agent suspends the loop instead of spawning the process. Defaults to false. */
+  suspend?: boolean;
 }
 
 /** @deprecated Use LocalToolOptions instead. */
@@ -96,6 +98,7 @@ function problem(code: string, message: string, statusCode: number, retryable: b
 export class LocalTool {
   readonly name: string;
   readonly description: string;
+  readonly suspend: boolean;
   private readonly command: string;
   private readonly args: string[];
   private readonly env?: Record<string, string>;
@@ -131,10 +134,14 @@ export class LocalTool {
     ) {
       throw new DjinnError('INVALID_TOOL', 'Tool timeoutMs must be a positive integer up to 2147483647', 400);
     }
+    if (options.suspend !== undefined && typeof options.suspend !== 'boolean') {
+      throw new DjinnError('INVALID_TOOL', 'Tool suspend must be a boolean', 400);
+    }
     const annotations = validateAnnotations(options.annotations);
 
     this.name = options.name;
     this.description = options.description.trim();
+    this.suspend = options.suspend === true;
     this.command = options.command.trim();
     this.args = args;
     if (env) this.env = env;

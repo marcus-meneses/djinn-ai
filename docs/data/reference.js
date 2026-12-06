@@ -108,11 +108,11 @@ window.DJINN_DOCS.reference = `
           <td><code>on(type, fn)</code>, <code>createSession(opts?)</code>, <code>interact(req)</code>, <code>execute(req)</code>, <code>eval()</code>, <code>noul()</code>, <code>choice()</code>, <code>score()</code>, <code>respond()</code></td>
           <td>Deterministic Decision-API flow runtime and concrete <code>TypesafeDecisionModel</code> / <code>GeminiDecisionModel</code> clients.</td>
         </tr>
-        <tr class="ref-item" data-search="agent Agent run on maxTurns maxToolResultBytes">
+        <tr class="ref-item" data-search="agent Agent StatefulAgent StatelessAgent JsonAgentStore AgentStore store sessionId defaultTools clarify confirm suspend run on maxTurns maxToolResultBytes history reset stateless">
           <td><span class="badge badge-agent">@djinn-ai/agent</span></td>
-          <td><code>Agent</code></td>
-          <td><code>new Agent(opts)</code>, <code>on(type, fn)</code>, <code>run({ input, signal?, maxTurns?, onEvent? })</code></td>
-          <td>Bounded multi-turn tool-calling runner with 24 KiB default tool-result truncation and live SSE streaming.</td>
+          <td><code>Agent</code> / <code>StatefulAgent</code> / <code>StatelessAgent</code> / <code>JsonAgentStore</code></td>
+          <td><code>new Agent(opts)</code> (<code>stateless?</code>, <code>store?</code>, <code>defaultTools?</code>), <code>Agent.defaultTools</code>, <code>history</code>, <code>sessionId</code>, <code>reset()</code>, <code>on(type, fn)</code>, <code>run({ input, sessionId?, history?, signal?, maxTurns?, onEvent? })</code></td>
+          <td>Suspendable bounded multi-turn tool-calling runner returning <code>StatefulAgent</code> (default) or concurrency-safe <code>StatelessAgent</code> (<code>stateless: true</code>), with optional <code>AgentStore</code> (<code>SessionStore&lt;AgentSession&gt;</code>), built-in <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>), and live SSE streaming.</td>
         </tr>
         <tr class="ref-item" data-search="mcp McpServer middleware nodeHandler handle close sessionCount express cors authorize">
           <td><span class="badge badge-agent">@djinn-ai/mcp</span></td>

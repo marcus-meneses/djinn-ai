@@ -11,7 +11,7 @@ import {
   type StreamEventType,
   type StreamHandler,
 } from '@djinn-ai/core';
-import type { ActOptions, ActResult, EvalResult, FlowSelectionContext, LlmModelOptions, ModelResponse, RateInterval, RateResult, ResponseSchema } from '../types.js';
+import type { ActMessage, ActOptions, ActResult, EvalResult, FlowSelectionContext, LlmModelOptions, ModelResponse, RateInterval, RateResult, ResponseSchema } from '../types.js';
 import type { ToolDescription } from '../tools/types.js';
 import { Toolbox } from '../tools/toolbox.js';
 import { createHash } from 'node:crypto';
@@ -310,12 +310,24 @@ export abstract class LlmModel {
   protected abstract decodeStreamChunk(body: unknown): string;
   protected abstract buildSelectionRequest(system: string, user: string, tools: readonly { name: string; description: string }[]): Record<string, Json>;
   protected abstract decodeToolCall(body: unknown): { name: string; args: unknown };
-  protected abstract buildActRequest(system: string, user: string, tools: readonly ToolDescription[], requireTool: boolean): Record<string, Json>;
-  protected abstract buildStreamActRequest(system: string, user: string, tools: readonly ToolDescription[], requireTool: boolean): Record<string, Json>;
-  protected abstract decodeActResponse(body: unknown): { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string };
+  protected abstract buildActRequest(
+    system: string,
+    user: string,
+    tools: readonly ToolDescription[],
+    requireTool: boolean,
+    messages?: readonly ActMessage[],
+  ): Record<string, Json>;
+  protected abstract buildStreamActRequest(
+    system: string,
+    user: string,
+    tools: readonly ToolDescription[],
+    requireTool: boolean,
+    messages?: readonly ActMessage[],
+  ): Record<string, Json>;
+  protected abstract decodeActResponse(body: unknown): { type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string };
   protected abstract createActStreamDecoder(): {
     push(chunk: unknown, onText: (text: string) => void): void;
-    finish(): { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string };
+    finish(): { type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string };
   };
 
   private assertDeadline(): void {
@@ -443,6 +455,13 @@ export abstract class LlmModel {
       throw new DjinnError('INVALID_TOOLBOX', 'Provide a Toolbox instance', 400);
     }
     assertJson(options.input);
+    const actMessages = options.messages && options.messages.length > 0 ? options.messages : undefined;
+    if (actMessages !== undefined) {
+      if (!Array.isArray(actMessages)) {
+        throw new DjinnError('INVALID_MODEL_REQUEST', 'Act messages must be an array', 400);
+      }
+      assertJson(actMessages);
+    }
     const tools = options.toolbox.list();
     if (tools.length === 0) {
       throw new DjinnError('INVALID_TOOLBOX', 'Toolbox must contain at least one registered tool', 400);
@@ -462,7 +481,7 @@ export abstract class LlmModel {
 
     try {
       const value = await this.perform<ActResult>('act', this.timeout, async started => {
-        let decoded: { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string };
+        let decoded: { type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string };
         let streamedAnswer = '';
         if (useStream) {
           const filter = createThinkFilter(chunk => {
@@ -470,13 +489,13 @@ export abstract class LlmModel {
             emitDelta(chunk);
           });
           decoded = await this.requestActStream(
-            this.buildStreamActRequest(options.instructions, userPayload, tools, requireTool),
+            this.buildStreamActRequest(options.instructions, userPayload, tools, requireTool, actMessages),
             started,
             chunk => filter.push(chunk),
           );
           filter.flush();
         } else {
-          const body = await this.requestJSON(this.buildActRequest(options.instructions, userPayload, tools, requireTool), started);
+          const body = await this.requestJSON(this.buildActRequest(options.instructions, userPayload, tools, requireTool, actMessages), started);
           decoded = this.decodeActResponse(body);
         }
         if (decoded.type === 'tool') {
@@ -493,7 +512,13 @@ export abstract class LlmModel {
             throw new ModelError('MODEL_ARGUMENTS_INVALID', 'The assistant returned invalid tool arguments. Please try again.', 502, true);
           }
           this.logs.emit('info', 'model.act.completed', { decision: 'tool', tool: decoded.name, durationMs: Date.now() - started });
-          return { type: 'tool', name: decoded.name, args: structuredClone(decoded.args) as Record<string, Json> };
+          return {
+          type: 'tool',
+          name: decoded.name,
+          args: structuredClone(decoded.args) as Record<string, Json>,
+          ...(decoded.callId ? { callId: decoded.callId } : {}),
+          ...(decoded.thoughtSignature ? { thoughtSignature: decoded.thoughtSignature } : {}),
+        };
         }
         if (requireTool) {
           throw new ModelError('MODEL_TOOL_CALL_MISSING', 'The assistant did not select a tool. Please try again.', 502, true);
@@ -734,7 +759,7 @@ export abstract class LlmModel {
     payload: Record<string, Json>,
     started: number,
     onChunk: (text: string) => void,
-  ): Promise<{ type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string }> {
+  ): Promise<{ type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string }> {
     this.assertDeadline();
     const signal = AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(this.timeout, this.deadline.remaining))));
     const headers = new Headers(this.headers);
@@ -901,10 +926,52 @@ export class OpenAIModel extends LlmModel {
     return { name: call.function.name, args };
   }
 
-  protected buildActRequest(system: string, user: string, tools: readonly ToolDescription[], requireTool: boolean): Record<string, Json> {
+  protected buildActRequest(
+    system: string,
+    user: string,
+    tools: readonly ToolDescription[],
+    requireTool: boolean,
+    actMessages?: readonly ActMessage[],
+  ): Record<string, Json> {
+    const messages: Json[] = [{ role: 'system', content: system }];
+    if (actMessages && actMessages.length > 0) {
+      let callSeq = 0;
+      for (const entry of actMessages) {
+        if (entry.role === 'user') {
+          messages.push({
+            role: 'user',
+            content: typeof entry.content === 'string' ? entry.content : JSON.stringify(entry.content),
+          });
+        } else if (entry.role === 'assistant') {
+          messages.push({ role: 'assistant', content: entry.content });
+        } else {
+          callSeq += 1;
+          const callId = entry.callId ?? `call_${callSeq}`;
+          messages.push({
+            role: 'assistant',
+            content: null,
+            tool_calls: [{
+              id: callId,
+              type: 'function',
+              function: {
+                name: entry.tool,
+                arguments: JSON.stringify(entry.args),
+              },
+            }],
+          });
+          messages.push({
+            role: 'tool',
+            tool_call_id: callId,
+            content: JSON.stringify(entry.result),
+          });
+        }
+      }
+    } else {
+      messages.push({ role: 'user', content: user });
+    }
     return {
       model: this.model,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      messages,
       tools: tools.map(({ name, description, inputSchema }) => ({
         type: 'function',
         function: {
@@ -919,9 +986,15 @@ export class OpenAIModel extends LlmModel {
     };
   }
 
-  protected buildStreamActRequest(system: string, user: string, tools: readonly ToolDescription[], requireTool: boolean): Record<string, Json> {
+  protected buildStreamActRequest(
+    system: string,
+    user: string,
+    tools: readonly ToolDescription[],
+    requireTool: boolean,
+    actMessages?: readonly ActMessage[],
+  ): Record<string, Json> {
     return {
-      ...this.buildActRequest(system, user, tools, requireTool),
+      ...this.buildActRequest(system, user, tools, requireTool, actMessages),
       stream: true,
     };
   }
@@ -1140,10 +1213,50 @@ export class GeminiModel extends LlmModel {
     return { name: fn.name, args };
   }
 
-  protected buildActRequest(system: string, user: string, tools: readonly ToolDescription[], requireTool: boolean): Record<string, Json> {
+  protected buildActRequest(
+    system: string,
+    user: string,
+    tools: readonly ToolDescription[],
+    requireTool: boolean,
+    actMessages?: readonly ActMessage[],
+  ): Record<string, Json> {
+    const contents: Json[] = [];
+    if (actMessages && actMessages.length > 0) {
+      for (const entry of actMessages) {
+        if (entry.role === 'user') {
+          contents.push({
+            role: 'user',
+            parts: [{ text: typeof entry.content === 'string' ? entry.content : JSON.stringify(entry.content) }],
+          });
+        } else if (entry.role === 'assistant') {
+          contents.push({
+            role: 'model',
+            parts: [{ text: entry.content }],
+          });
+        } else {
+          const responseObj: Record<string, Json> =
+            entry.result && typeof entry.result === 'object' && !Array.isArray(entry.result)
+              ? (entry.result as Record<string, Json>)
+              : { result: entry.result };
+          contents.push({
+            role: 'model',
+            parts: [{
+              functionCall: { name: entry.tool, args: entry.args },
+              ...(entry.thoughtSignature ? { thoughtSignature: entry.thoughtSignature } : {}),
+            }],
+          });
+          contents.push({
+            role: 'user',
+            parts: [{ functionResponse: { name: entry.tool, response: responseObj } }],
+          });
+        }
+      }
+    } else {
+      contents.push({ role: 'user', parts: [{ text: user }] });
+    }
     return {
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: user }] }],
+      contents,
       tools: [{
         functionDeclarations: tools.map(({ name, description, inputSchema }) => ({
           name,
@@ -1156,18 +1269,25 @@ export class GeminiModel extends LlmModel {
     };
   }
 
-  protected buildStreamActRequest(system: string, user: string, tools: readonly ToolDescription[], requireTool: boolean): Record<string, Json> {
-    return this.buildActRequest(system, user, tools, requireTool);
+  protected buildStreamActRequest(
+    system: string,
+    user: string,
+    tools: readonly ToolDescription[],
+    requireTool: boolean,
+    actMessages?: readonly ActMessage[],
+  ): Record<string, Json> {
+    return this.buildActRequest(system, user, tools, requireTool, actMessages);
   }
 
-  protected decodeActResponse(body: unknown): { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string } {
+  protected decodeActResponse(body: unknown): { type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string } {
     const parts = this.partsFromCandidate(this.candidate(body));
     const calls = parts.filter(part => 'functionCall' in part && part.functionCall !== undefined);
     if (calls.length > 0) {
       if (calls.length !== 1) {
         throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected too many tools at once. Please try again.', 502, true);
       }
-      const fn = calls[0]!.functionCall;
+      const part = calls[0]!;
+      const fn = part.functionCall;
       if (!fn || typeof fn !== 'object' || Array.isArray(fn) || !('name' in fn) || typeof fn.name !== 'string' || !fn.name.trim()) {
         throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected an invalid tool action. Please try again.', 502, true);
       }
@@ -1176,7 +1296,8 @@ export class GeminiModel extends LlmModel {
         try { args = JSON.parse(args); }
         catch { throw new ModelError('MODEL_ARGUMENTS_INVALID', 'The assistant returned invalid tool arguments. Please try again.', 502, true); }
       }
-      return { type: 'tool', name: fn.name, args };
+      const thoughtSignature = typeof part.thoughtSignature === 'string' && part.thoughtSignature ? part.thoughtSignature : undefined;
+      return { type: 'tool', name: fn.name, args, ...(thoughtSignature ? { thoughtSignature } : {}) };
     }
     const content = parts
       .filter((part): part is Record<string, unknown> & { text: string } => part.thought !== true && typeof part.text === 'string')
@@ -1187,10 +1308,10 @@ export class GeminiModel extends LlmModel {
 
   protected createActStreamDecoder(): {
     push(chunk: unknown, onText: (text: string) => void): void;
-    finish(): { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string };
+    finish(): { type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string };
   } {
     const self = this;
-    let toolCall: { name: string; args: unknown } | null = null;
+    let toolCall: { name: string; args: unknown; thoughtSignature?: string } | null = null;
     let content = '';
     return {
       push(chunk: unknown, onText: (text: string) => void): void {
@@ -1217,7 +1338,8 @@ export class GeminiModel extends LlmModel {
           if (calls.length !== 1 || toolCall !== null) {
             throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected too many tools at once. Please try again.', 502, true);
           }
-          const fn = calls[0]!.functionCall;
+          const part = calls[0]!;
+          const fn = part.functionCall;
           if (!fn || typeof fn !== 'object' || Array.isArray(fn) || !('name' in fn) || typeof fn.name !== 'string' || !fn.name.trim()) {
             throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected an invalid tool action. Please try again.', 502, true);
           }
@@ -1226,7 +1348,8 @@ export class GeminiModel extends LlmModel {
             try { args = JSON.parse(args); }
             catch { throw new ModelError('MODEL_ARGUMENTS_INVALID', 'The assistant returned invalid tool arguments. Please try again.', 502, true); }
           }
-          toolCall = { name: fn.name, args };
+          const thoughtSignature = typeof part.thoughtSignature === 'string' && part.thoughtSignature ? part.thoughtSignature : undefined;
+          toolCall = { name: fn.name, args, ...(thoughtSignature ? { thoughtSignature } : {}) };
           return;
         }
         if (toolCall === null) {
@@ -1240,8 +1363,15 @@ export class GeminiModel extends LlmModel {
           }
         }
       },
-      finish(): { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string } {
-        if (toolCall !== null) return { type: 'tool', name: toolCall.name, args: toolCall.args };
+      finish(): { type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string } {
+        if (toolCall !== null) {
+          return {
+            type: 'tool',
+            name: toolCall.name,
+            args: toolCall.args,
+            ...(toolCall.thoughtSignature ? { thoughtSignature: toolCall.thoughtSignature } : {}),
+          };
+        }
         return { type: 'answer', content };
       },
     };

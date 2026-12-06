@@ -135,7 +135,7 @@ test('CodeTool composes into Toolbox with immutable enable/disable scoping and p
   );
 });
 
-test('CodeTool rejects invalid options and Toolbox rejects duplicate names', () => {
+test('CodeTool rejects invalid options and Toolbox rejects duplicate names', async () => {
   const ping1 = new CodeTool({ name: 'ping', description: 'Ping', handler: () => 'pong' });
   const ping2 = new CodeTool({ name: 'ping', description: 'Dup', handler: () => 'pong' });
   assert.throws(
@@ -148,10 +148,20 @@ test('CodeTool rejects invalid options and Toolbox rejects duplicate names', () 
     { name: 'no_desc', description: ' ', handler: () => null },
     { name: 'no_fn', description: 'x', handler: 'not-a-fn' },
     { name: 'bad_timeout', description: 'x', handler: () => null, timeoutMs: 0 },
+    { name: 'bad_suspend', description: 'x', handler: () => null, suspend: 'yes' },
   ]) {
     assert.throws(
       () => new CodeTool(invalid),
       error => error instanceof DjinnError && error.code === 'INVALID_TOOL' && error.statusCode === 400,
     );
   }
+
+  const suspendOnly = new CodeTool({
+    name: 'confirm_action',
+    description: 'Pause for confirmation',
+    suspend: true,
+  });
+  assert.equal(suspendOnly.suspend, true);
+  assert.equal('suspend' in suspendOnly.describe(), false);
+  assert.deepEqual(await suspendOnly.call(), { ok: true, value: null });
 });

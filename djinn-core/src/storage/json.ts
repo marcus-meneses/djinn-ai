@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Session } from '../core/types.js';
+import type { Session, SessionValidator, StoredSession } from '../core/types.js';
 import { SessionStore } from '../core/types.js';
 import { DjinnError } from '../core/errors.js';
 import { validateId, validateSession } from '../core/validation.js';
@@ -10,12 +10,19 @@ import { validateId, validateSession } from '../core/validation.js';
 const lockKey = Symbol.for('djinn.json-file-store.locks.v1');
 const processState = globalThis as typeof globalThis & { [lockKey]?: Map<string, Promise<void>> };
 const locks = processState[lockKey] ??= new Map<string, Promise<void>>();
+
 /** Single-process adapter. Use a trusted, private directory, never a shared writable one. */
-export class JsonFileStore extends SessionStore {
+export class JsonFileStore<TSession extends StoredSession = Session> extends SessionStore<TSession> {
   readonly directory: string;
-  constructor(directory = '.djinn/sessions') {
+  private readonly validate: SessionValidator<TSession>;
+
+  constructor(
+    directory = '.djinn/sessions',
+    validate: SessionValidator<TSession> = validateSession as unknown as SessionValidator<TSession>,
+  ) {
     super();
     this.directory = resolve(directory);
+    this.validate = validate;
   }
 
   async exclusive<T>(id: string, operation: () => Promise<T>): Promise<T> {
@@ -30,7 +37,7 @@ export class JsonFileStore extends SessionStore {
     finally { release(); if (locks.get(key) === current) locks.delete(key); }
   }
 
-  async load(id: string): Promise<Session | null> {
+  async load(id: string): Promise<TSession | null> {
     validateId(id);
     let raw: string;
     try { raw = await readFile(join(this.directory, `${id}.json`), 'utf8'); }
@@ -38,13 +45,13 @@ export class JsonFileStore extends SessionStore {
     let session: unknown;
     try { session = JSON.parse(raw); }
     catch { throw new DjinnError('CORRUPT_SESSION', 'Session is not valid JSON', 409, id); }
-    validateSession(session, id);
+    this.validate(session, id);
     return session;
   }
 
-  async save(session: Session): Promise<void> {
+  async save(session: TSession): Promise<void> {
     validateId(session.id);
-    validateSession(session, session.id);
+    this.validate(session, session.id);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const temporary = join(this.directory, `.${session.id}.${randomUUID()}.tmp`);
     try {
