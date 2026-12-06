@@ -304,14 +304,26 @@ export interface Session {
   conversation?: ConversationMessage[];
 }
 
+export interface StoredSession {
+  id: string;
+}
+
+export type SessionValidator<TSession extends StoredSession = Session> = (
+  value: unknown,
+  id: string,
+) => asserts value is TSession;
+
 /** Lock must span the entire callback and exclude other users of this session.
  * save must replace a whole snapshot atomically. Neither implies side-effect atomicity.
  */
-export abstract class SessionStore {
+export abstract class SessionStore<TSession extends StoredSession = Session> {
   abstract exclusive<T>(id: string, operation: () => Promise<T>): Promise<T>;
-  abstract load(id: string): Promise<Session | null>;
-  abstract save(session: Session): Promise<void>;
+  abstract load(id: string): Promise<TSession | null>;
+  abstract save(session: TSession): Promise<void>;
 }
+
+/** Alias for flow session stores (SessionStore<Session>). */
+export type FlowStore = SessionStore<Session>;
 
 export interface Interaction {
   input: Json;

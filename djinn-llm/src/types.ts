@@ -26,10 +26,26 @@ export type ModelResponse<T extends Json = string> =
   | { ok: true; value: T }
   | { ok: false; problem: InteractionProblem };
 
+export type ActMessage =
+  | { role: 'user'; content: Json }
+  | { role: 'assistant'; content: string }
+  | {
+      role: 'tool';
+      tool: string;
+      args: Record<string, Json>;
+      result: Json;
+      /** Optional provider tool-call ID (e.g., OpenAI tool_call_id) preserved across turns. */
+      callId?: string;
+      /** Optional provider thought signature (e.g., Gemini 2.5/3 thoughtSignature) preserved across turns. */
+      thoughtSignature?: string;
+    };
+
 export interface ActOptions {
   instructions: string;
   input: Json;
   toolbox: Toolbox;
+  /** Optional native multi-turn conversation and tool-result history. When provided and nonempty, replaces the single user turn. */
+  messages?: readonly ActMessage[];
   /** When true, forces the model to choose a tool instead of answering directly. */
   requireTool?: boolean;
   /** Optional callback receiving live answer text deltas when the model answers directly. */
@@ -37,7 +53,7 @@ export interface ActOptions {
 }
 
 export type ActResult =
-  | { type: 'tool'; name: string; args: Record<string, Json> }
+  | { type: 'tool'; name: string; args: Record<string, Json>; callId?: string; thoughtSignature?: string }
   | { type: 'answer'; content: string };
 
 export type EvalResult = {
