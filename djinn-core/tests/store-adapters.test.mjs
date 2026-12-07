@@ -76,7 +76,7 @@ test('FlowStore works end-to-end with MemoryStoreAdapter and supports delete()',
   assert.equal(res.output, 'hi world');
   assert.ok(await store.load(res.sessionId));
 
-  await store.delete(res.sessionId);
+  await engine.deleteSession(res.sessionId);
   assert.equal(await store.load(res.sessionId), null);
   assert.equal(adapter.size, 0);
 });

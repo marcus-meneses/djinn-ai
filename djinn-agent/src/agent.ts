@@ -337,6 +337,18 @@ export class StatelessAgent {
     return this.stream.on(type as '*', handler as StreamHandler);
   }
 
+  /** Deletes a persisted agent session under its exclusive store lock. Requires a configured `store`. */
+  async deleteSession(sessionId: string): Promise<void> {
+    if (!this.store) {
+      throw new DjinnError('INVALID_AGENT_RUN', 'deleteSession requires a configured Agent store', 400);
+    }
+    if (typeof sessionId !== 'string') {
+      throw new DjinnError('INVALID_SESSION_ID', 'Invalid session identifier', 400);
+    }
+    validateId(sessionId);
+    await this.store.exclusive(sessionId, () => this.store!.delete(sessionId));
+  }
+
   async run(options: StatelessAgentRunOptions): Promise<AgentResult> {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
       throw new DjinnError('INVALID_AGENT_RUN', 'Agent run options must be an object', 400);
@@ -580,6 +592,23 @@ export class StatefulAgent {
     }
     this._history = [];
     this._sessionId = undefined;
+  }
+
+  /** Deletes a persisted session under its exclusive store lock (defaults to the active sessionId). */
+  async deleteSession(sessionId?: string): Promise<void> {
+    if (this.running) {
+      throw new DjinnError('AGENT_BUSY', 'Cannot delete a stateful Agent session while a run is in progress', 409);
+    }
+    if (!this.hasStore) {
+      throw new DjinnError('INVALID_AGENT_RUN', 'deleteSession requires a configured Agent store', 400);
+    }
+    const targetId = sessionId ?? this._sessionId;
+    if (targetId === undefined) return;
+    await this.runner.deleteSession(targetId);
+    if (targetId === this._sessionId) {
+      this._history = [];
+      this._sessionId = undefined;
+    }
   }
 
   on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;

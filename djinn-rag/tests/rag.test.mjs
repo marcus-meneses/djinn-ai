@@ -222,6 +222,7 @@ test('Rag.generate() grounds answers with live streaming and Rag.asTool() integr
             start(controller) {
               controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Refunds take "}}]}\n\n'));
               controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"30 days."}}]}\n\n'));
+              controller.enqueue(encoder.encode('data: {"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":15,"total_tokens":65}}\n\n'));
               controller.enqueue(encoder.encode('data: [DONE]\n\n'));
               controller.close();
             },
@@ -246,6 +247,9 @@ test('Rag.generate() grounds answers with live streaming and Rag.asTool() integr
   assert.equal(answer.ok, true);
   assert.equal(answer.value.content, 'Refunds take 30 days.');
   assert.equal(answer.value.sources[0].chunk.documentId, 'refunds');
+  assert.equal(answer.value.usage.inputTokens, 50);
+  assert.equal(answer.value.usage.outputTokens, 15);
+  assert.equal(answer.value.usage.totalTokens, 65);
   assert.deepEqual(deltas, ['Refunds take ', '30 days.']);
 
   // Toolbox / Agentic RAG integration via rag.asTool().

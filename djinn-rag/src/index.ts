@@ -7,6 +7,7 @@ export type { EmbeddingModelOptions } from './embeddings.js';
 export { VectorStore, MemoryVectorStore, JsonVectorStore, fuseRankings } from './store.js';
 export { HttpReranker, LlmReranker } from './reranker.js';
 export type { HttpRerankerOptions } from './reranker.js';
+export type { ModelUsage } from '@djinn-ai/core';
 export type {
   MetadataFilter,
   RagDocument,

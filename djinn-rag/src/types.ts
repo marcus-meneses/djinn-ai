@@ -1,4 +1,4 @@
-import type { InteractionProblem, Json } from '@djinn-ai/core';
+import type { InteractionProblem, Json, ModelUsage } from '@djinn-ai/core';
 
 export type MetadataFilter = Record<string, Json>;
 
@@ -48,8 +48,9 @@ export interface Reranker {
 export interface RagGenerateSuccess {
   content: string;
   sources: SearchHit[];
+  usage?: ModelUsage;
 }
 
 export type RagGenerateResult =
   | { ok: true; value: RagGenerateSuccess }
-  | { ok: false; problem: InteractionProblem; sources: SearchHit[] };
+  | { ok: false; problem: InteractionProblem; sources: SearchHit[]; usage?: ModelUsage };

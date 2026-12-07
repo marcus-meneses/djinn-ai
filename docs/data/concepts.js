@@ -14,7 +14,7 @@ window.DJINN_DOCS.concepts = `
   <ul>
     <li>Every session operation is serialized via <code>StoreAdapter.exclusive(sessionId, fn)</code>.</li>
     <li>Step execution and <code>onUndo</code> compensation are checkpointed to disk/storage <em>before and after</em> side effects run.</li>
-    <li><code>FileStoreAdapter</code> uses atomic file replacement (safe for single-process Node.js) and plugs into both <code>FlowStore</code> and <code>AgentStore</code>. Multi-process deployments implement the 3-method schema-agnostic <code>StoreAdapter</code> abstract class (e.g., Redis or Postgres).</li>
+    <li><code>FileStoreAdapter</code> (atomic JSON files) and <code>MemoryStoreAdapter</code> (in-memory isolated snapshots) plug into both <code>FlowStore</code> and <code>AgentStore</code>, with lock-safe <code>deleteSession()</code> cleanup. Multi-process deployments implement the 4-method schema-agnostic <code>StoreAdapter</code> abstract class (<code>exclusive</code>, <code>load</code>, <code>save</code>, <code>delete</code>).</li>
   </ul>
 
   <h2>2. Typed JSON-Only State (<code>State&lt;Schema&gt;</code>)</h2>

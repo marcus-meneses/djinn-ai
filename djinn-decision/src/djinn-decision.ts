@@ -178,6 +178,10 @@ export class DjinnDecision<StateSchema extends StateSchemaRecord<StateSchema> = 
     return this.engine.createSession(options);
   }
 
+  deleteSession(sessionId: string): Promise<void> {
+    return this.engine.deleteSession(sessionId);
+  }
+
   recover(id: string, options?: RecoveryOptions): Promise<InteractionResult> {
     return this.engine.recover(id, options);
   }

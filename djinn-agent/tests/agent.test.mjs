@@ -801,7 +801,10 @@ test('Agent aggregates token usage across turns, emits model.usage, and works wi
   assert.equal(usageEvents[1].totalTokens, 155);
 
   assert.equal(adapter.size, 1);
-  await store.delete(res.value.sessionId);
+  const sid = res.value.sessionId;
+  await agent.deleteSession();
+  assert.equal(agent.sessionId, undefined);
+  assert.deepEqual(agent.history, []);
   assert.equal(adapter.size, 0);
-  assert.equal(await store.load(res.value.sessionId), null);
+  assert.equal(await store.load(sid), null);
 });

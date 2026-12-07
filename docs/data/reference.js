@@ -54,17 +54,17 @@ window.DJINN_DOCS.reference = `
           <td><code>get(key)</code>, <code>set(key, val)</code>, <code>has(key)</code>, <code>keys()</code>, <code>delete(key)</code>, <code>clear()</code>, <code>replace(obj)</code>, <code>toJSON()</code></td>
           <td>JSON-only session state container with optional generic schema typing, defensive cloning, and scope guards.</td>
         </tr>
-        <tr class="ref-item" data-search="core EventStream on emit run active hasTextListener">
+        <tr class="ref-item" data-search="core EventStream ModelUsage model.usage on emit run active hasTextListener">
           <td><span class="badge badge-core">@djinn-ai/core</span></td>
-          <td><code>EventStream</code></td>
-          <td><code>on(type, fn)</code>, <code>emit(event)</code>, <code>run(fn, op)</code>, <code>active</code>, <code>hasTextListener</code></td>
-          <td>Out-of-band event registry and <code>AsyncLocalStorage</code> per-call sink; isolates throwing listeners.</td>
+          <td><code>EventStream</code> / <code>ModelUsage</code></td>
+          <td><code>on(type, fn)</code>, <code>emit(event)</code>, <code>run(fn, op)</code>, <code>model.usage</code>, <code>hasTextListener</code></td>
+          <td>Out-of-band event registry (workflow, agent, <code>text.delta</code>, and <code>model.usage</code> token/latency telemetry) with <code>AsyncLocalStorage</code> per-call sink.</td>
         </tr>
-        <tr class="ref-item" data-search="core StoreAdapter FileStoreAdapter FlowStore FlowSession exclusive load save">
+        <tr class="ref-item" data-search="core StoreAdapter FileStoreAdapter MemoryStoreAdapter FlowStore FlowSession exclusive load save delete deleteSession">
           <td><span class="badge badge-core">@djinn-ai/core</span></td>
-          <td><code>StoreAdapter</code> / <code>FileStoreAdapter</code> / <code>FlowStore</code></td>
-          <td><code>exclusive(id, op)</code>, <code>load(id)</code>, <code>save(id, record)</code>, <code>new FlowStore(adapter)</code></td>
-          <td>Schema-agnostic storage adapter port, single-process atomic JSON file adapter, and validated <code>FlowSession</code> store.</td>
+          <td><code>StoreAdapter</code> / <code>FileStoreAdapter</code> / <code>MemoryStoreAdapter</code> / <code>FlowStore</code></td>
+          <td><code>exclusive(id, op)</code>, <code>load(id)</code>, <code>save(id, record)</code>, <code>delete(id)</code>, <code>new FlowStore(adapter)</code></td>
+          <td>4-method schema-agnostic storage adapter port, atomic JSON file adapter, in-memory adapter, and validated <code>FlowSession</code> store.</td>
         </tr>
         <tr class="ref-item" data-search="core InteractionDeadline Diagnostics Logger ConsoleLogger NoopLogger DjinnError">
           <td><span class="badge badge-core">@djinn-ai/core</span></td>
@@ -72,11 +72,11 @@ window.DJINN_DOCS.reference = `
           <td><code>deadline.signal</code>, <code>deadline.remaining</code>, <code>ConsoleLogger</code>, <code>NoopLogger</code></td>
           <td>Cooperative <code>AbortSignal</code> budgets, redacted structured diagnostics, and typed errors.</td>
         </tr>
-        <tr class="ref-item" data-search="llm DjinnLlm interact execute createSession recover rollback middleware on">
+        <tr class="ref-item" data-search="llm DjinnLlm interact execute createSession deleteSession recover rollback middleware on">
           <td><span class="badge badge-llm">@djinn-ai/llm</span></td>
           <td><code>DjinnLlm&lt;Schema&gt;</code></td>
-          <td><code>on(type, fn)</code>, <code>createSession(opts?)</code>, <code>interact(req)</code>, <code>execute(req)</code>, <code>recover(id, opts)</code>, <code>rollback(id)</code>, <code>middleware(opts)</code></td>
-          <td>LLM-routed flow runtime with intent extraction, permitted-flow selection, and step model access.</td>
+          <td><code>on(type, fn)</code>, <code>createSession(opts?)</code>, <code>deleteSession(id)</code>, <code>interact(req)</code>, <code>execute(req)</code>, <code>recover(id, opts)</code>, <code>rollback(id)</code>, <code>middleware(opts)</code></td>
+          <td>LLM-routed flow runtime with intent extraction, permitted-flow selection, step model access, and <code>model.usage</code> telemetry.</td>
         </tr>
         <tr class="ref-item" data-search="llm LlmModel OpenAIModel GeminiModel respond respondStream act eval rate select on">
           <td><span class="badge badge-llm">@djinn-ai/llm</span></td>
@@ -102,17 +102,17 @@ window.DJINN_DOCS.reference = `
           <td><code>new Toolbox(entries)</code>, <code>register(entry)</code>, <code>enable(names)</code>, <code>disable(names)</code>, <code>list()</code>, <code>describe(name)</code>, <code>call(name, args, opts?)</code></td>
           <td>Tool catalog &amp; sole scope manager composing <code>CodeTool | LocalTool | Tool | Mcp</code> with immutable allowlist/denylist views.</td>
         </tr>
-        <tr class="ref-item" data-search="decision DjinnDecision TypesafeDecisionModel GeminiDecisionModel createSession eval noul choice score respond on">
+        <tr class="ref-item" data-search="decision DjinnDecision TypesafeDecisionModel GeminiDecisionModel createSession deleteSession eval noul choice score respond on">
           <td><span class="badge badge-decision">@djinn-ai/decision</span></td>
           <td><code>DjinnDecision&lt;Schema&gt;</code> / <code>DecisionModel</code></td>
-          <td><code>on(type, fn)</code>, <code>createSession(opts?)</code>, <code>interact(req)</code>, <code>execute(req)</code>, <code>eval()</code>, <code>noul()</code>, <code>choice()</code>, <code>score()</code>, <code>respond()</code></td>
+          <td><code>on(type, fn)</code>, <code>createSession(opts?)</code>, <code>deleteSession(id)</code>, <code>interact(req)</code>, <code>execute(req)</code>, <code>eval()</code>, <code>noul()</code>, <code>choice()</code>, <code>score()</code>, <code>respond()</code></td>
           <td>Deterministic Decision-API flow runtime and concrete <code>TypesafeDecisionModel</code> / <code>GeminiDecisionModel</code> clients.</td>
         </tr>
-        <tr class="ref-item" data-search="agent Agent StatefulAgent StatelessAgent AgentStore AgentSession FileStoreAdapter StoreAdapter store sessionId defaultTools clarify confirm suspend run on maxTurns maxToolResultBytes history reset stateless">
+        <tr class="ref-item" data-search="agent Agent StatefulAgent StatelessAgent AgentStore AgentSession FileStoreAdapter MemoryStoreAdapter StoreAdapter store sessionId deleteSession defaultTools clarify confirm suspend run on maxTurns maxToolResultBytes history reset stateless usage ModelUsage">
           <td><span class="badge badge-agent">@djinn-ai/agent</span></td>
           <td><code>Agent</code> / <code>StatefulAgent</code> / <code>StatelessAgent</code> / <code>AgentStore</code></td>
-          <td><code>new Agent(opts)</code> (<code>stateless?</code>, <code>store?</code>, <code>defaultTools?</code>), <code>Agent.defaultTools</code>, <code>history</code>, <code>sessionId</code>, <code>reset()</code>, <code>on(type, fn)</code>, <code>run({ input, sessionId?, history?, signal?, maxTurns?, onEvent? })</code></td>
-          <td>Suspendable bounded multi-turn tool-calling runner returning <code>StatefulAgent</code> (default) or concurrency-safe <code>StatelessAgent</code> (<code>stateless: true</code>), with optional <code>AgentStore(adapter)</code> persisting validated <code>AgentSession</code>s, built-in <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>), and live SSE streaming.</td>
+          <td><code>new Agent(opts)</code> (<code>stateless?</code>, <code>store?</code>, <code>defaultTools?</code>), <code>Agent.defaultTools</code>, <code>history</code>, <code>sessionId</code>, <code>reset()</code>, <code>deleteSession(id?)</code>, <code>on(type, fn)</code>, <code>run({ input, sessionId?, history?, signal?, maxTurns?, onEvent? })</code></td>
+          <td>Suspendable bounded multi-turn tool-calling runner returning <code>StatefulAgent</code> (default) or concurrency-safe <code>StatelessAgent</code> (<code>stateless: true</code>), with optional <code>AgentStore(adapter)</code>, aggregated <code>ModelUsage</code>, built-in <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>), and live SSE streaming.</td>
         </tr>
         <tr class="ref-item" data-search="mcp McpServer middleware nodeHandler handle close sessionCount express cors authorize">
           <td><span class="badge badge-agent">@djinn-ai/mcp</span></td>

@@ -364,6 +364,16 @@ export class DjinnEngine<
   }
 
   /** Programmatically rolls back the active flow in a session, executing step undos in reverse order. */
+  /** Deletes a persisted session under its exclusive store lock. */
+  async deleteSession(sessionId: string): Promise<void> {
+    if (typeof sessionId !== 'string') throw new DjinnError('INVALID_SESSION_ID', 'Invalid session identifier', 400);
+    validateId(sessionId);
+    await this.logs.run({ sessionId }, () => this.store.exclusive(sessionId, async () => {
+      await this.store.delete(sessionId);
+      this.logs.emit('info', 'session.deleted', {});
+    }));
+  }
+
   async rollback(sessionId: string): Promise<void> {
     validateId(sessionId);
     return this.logs.run({ sessionId, action: 'rollback' }, () =>

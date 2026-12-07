@@ -218,13 +218,14 @@ export class Rag {
     const instructions = options.instructions?.trim() || this.instructions;
     const reply = await model.respond(instructions, contextPayload);
     if (!reply.ok) {
-      return { ok: false, problem: reply.problem, sources };
+      return { ok: false, problem: reply.problem, sources, ...(reply.usage ? { usage: reply.usage } : {}) };
     }
     return {
       ok: true,
       value: {
         content: reply.value,
         sources,
+        ...(reply.usage ? { usage: reply.usage } : {}),
       },
     };
   }

@@ -1,0 +1,299 @@
+import type { Json, ModelUsage } from '@djinn-ai/core';
+import type { ActMessage, LlmModelOptions } from '../types.js';
+import type { ToolDescription } from '../tools/types.js';
+import { LlmModel, ModelError } from './base.js';
+
+export class OpenAIModel extends LlmModel {
+  readonly providerName = 'openai';
+
+  constructor(options: LlmModelOptions) {
+    super(options, 'https://api.openai.com/v1');
+  }
+
+  protected resolveEndpoint(base: URL, endpoint: string): string {
+    const pathname = base.pathname.replace(/\/+$/, '');
+    if (!pathname) return `${endpoint}/v1/chat/completions`;
+    if (pathname.endsWith('/chat/completions')) return endpoint;
+    if (pathname.endsWith('/chat')) return `${endpoint}/completions`;
+    return `${endpoint}/chat/completions`;
+  }
+
+  protected applyAuthHeader(headers: Headers, apiKey: string): void {
+    headers.set('Authorization', `Bearer ${apiKey}`);
+  }
+
+  protected buildTextRequest(system: string, user: string, maxTokens?: number, temperature?: number): Record<string, Json> {
+    return {
+      model: this.model,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
+      ...(temperature === undefined ? {} : { temperature }),
+    };
+  }
+
+  protected buildStreamTextRequest(system: string, user: string): Record<string, Json> {
+    return {
+      ...this.buildTextRequest(system, user),
+      stream: true,
+      stream_options: { include_usage: true },
+    };
+  }
+
+  protected extractUsage(body: unknown): Omit<ModelUsage, 'latencyMs'> | undefined {
+    if (!body || typeof body !== 'object' || !('usage' in body) || !body.usage || typeof body.usage !== 'object') {
+      return undefined;
+    }
+    const u = body.usage as Record<string, unknown>;
+    const hasPrompt = typeof u.prompt_tokens === 'number' && Number.isFinite(u.prompt_tokens);
+    const hasCompletion = typeof u.completion_tokens === 'number' && Number.isFinite(u.completion_tokens);
+    const hasTotal = typeof u.total_tokens === 'number' && Number.isFinite(u.total_tokens);
+    if (!hasPrompt && !hasCompletion && !hasTotal) return undefined;
+    const inputTokens = hasPrompt ? (u.prompt_tokens as number) : 0;
+    const outputTokens = hasCompletion ? (u.completion_tokens as number) : 0;
+    const totalTokens = hasTotal ? (u.total_tokens as number) : inputTokens + outputTokens;
+    const details = u.prompt_tokens_details && typeof u.prompt_tokens_details === 'object'
+      ? u.prompt_tokens_details as Record<string, unknown>
+      : undefined;
+    const cachedTokens = details && typeof details.cached_tokens === 'number' && Number.isFinite(details.cached_tokens)
+      ? details.cached_tokens
+      : undefined;
+    return { inputTokens, outputTokens, totalTokens, ...(cachedTokens !== undefined ? { cachedTokens } : {}) };
+  }
+
+  protected decodeTextResponse(body: unknown): { content: string; truncated: boolean } {
+    const choice = this.choice(body);
+    const message = this.messageFromChoice(choice);
+    return {
+      content: typeof message.content === 'string' ? message.content : '',
+      truncated: choice.finish_reason === 'length',
+    };
+  }
+
+  protected decodeStreamChunk(body: unknown): string {
+    if (!body || typeof body !== 'object' || !('choices' in body) || !Array.isArray(body.choices)) {
+      throw new ModelError('MODEL_RESPONSE_SCHEMA', 'The assistant returned an invalid stream chunk. Please try again.', 502, true);
+    }
+    if (body.choices.length === 0) return '';
+    const choice: unknown = body.choices[0];
+    if (!choice || typeof choice !== 'object') {
+      throw new ModelError('MODEL_RESPONSE_SCHEMA', 'The assistant returned an invalid stream chunk. Please try again.', 502, true);
+    }
+    const delta = 'delta' in choice ? choice.delta : undefined;
+    if (!delta || typeof delta !== 'object') return '';
+    if ('refusal' in delta && delta.refusal) {
+      throw new ModelError('MODEL_REFUSED', 'The assistant declined that request. Please rephrase it.');
+    }
+    return 'content' in delta && typeof delta.content === 'string' ? delta.content : '';
+  }
+
+  protected buildSelectionRequest(system: string, user: string, tools: readonly { name: string; description: string }[]): Record<string, Json> {
+    return {
+      model: this.model,
+      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      tools: tools.map(({ name, description }) => ({
+        type: 'function',
+        function: {
+          name,
+          description,
+          strict: true,
+          parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+        },
+      })),
+      tool_choice: 'required',
+      parallel_tool_calls: false,
+      temperature: 0,
+    };
+  }
+
+  protected decodeToolCall(body: unknown): { name: string; args: unknown } {
+    const message = this.messageFromChoice(this.choice(body));
+    if (!Array.isArray(message.tool_calls) || message.tool_calls.length !== 1) {
+      throw new ModelError('MODEL_TOOL_CALL_MISSING', 'The assistant did not select a routing action. Please rephrase your request.');
+    }
+    const call: unknown = message.tool_calls[0];
+    if (!call || typeof call !== 'object' || !('type' in call) || call.type !== 'function' || !('function' in call) || !call.function || typeof call.function !== 'object' || !('name' in call.function) || typeof call.function.name !== 'string' || !('arguments' in call.function) || typeof call.function.arguments !== 'string') {
+      throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected an invalid routing action. Please rephrase your request.');
+    }
+    let args: unknown;
+    try { args = JSON.parse(call.function.arguments); }
+    catch { throw new ModelError('MODEL_ARGUMENTS_INVALID', 'The assistant returned invalid routing arguments. Please rephrase your request.'); }
+    return { name: call.function.name, args };
+  }
+
+  protected buildActRequest(
+    system: string,
+    user: string,
+    tools: readonly ToolDescription[],
+    requireTool: boolean,
+    actMessages?: readonly ActMessage[],
+  ): Record<string, Json> {
+    const messages: Json[] = [{ role: 'system', content: system }];
+    if (actMessages && actMessages.length > 0) {
+      let callSeq = 0;
+      for (const entry of actMessages) {
+        if (entry.role === 'user') {
+          messages.push({
+            role: 'user',
+            content: typeof entry.content === 'string' ? entry.content : JSON.stringify(entry.content),
+          });
+        } else if (entry.role === 'assistant') {
+          messages.push({ role: 'assistant', content: entry.content });
+        } else {
+          callSeq += 1;
+          const callId = entry.callId ?? `call_${callSeq}`;
+          messages.push({
+            role: 'assistant',
+            content: null,
+            tool_calls: [{
+              id: callId,
+              type: 'function',
+              function: {
+                name: entry.tool,
+                arguments: JSON.stringify(entry.args),
+              },
+            }],
+          });
+          messages.push({
+            role: 'tool',
+            tool_call_id: callId,
+            content: JSON.stringify(entry.result),
+          });
+        }
+      }
+    } else {
+      messages.push({ role: 'user', content: user });
+    }
+    return {
+      model: this.model,
+      messages,
+      tools: tools.map(({ name, description, inputSchema }) => ({
+        type: 'function',
+        function: {
+          name,
+          description,
+          parameters: inputSchema,
+        },
+      })),
+      tool_choice: requireTool ? 'required' : 'auto',
+      parallel_tool_calls: false,
+      temperature: 0,
+    };
+  }
+
+  protected buildStreamActRequest(
+    system: string,
+    user: string,
+    tools: readonly ToolDescription[],
+    requireTool: boolean,
+    actMessages?: readonly ActMessage[],
+  ): Record<string, Json> {
+    return {
+      ...this.buildActRequest(system, user, tools, requireTool, actMessages),
+      stream: true,
+      stream_options: { include_usage: true },
+    };
+  }
+
+  protected decodeActResponse(body: unknown): { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string } {
+    const message = this.messageFromChoice(this.choice(body));
+    if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
+      if (message.tool_calls.length !== 1) {
+        throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected too many tools at once. Please try again.', 502, true);
+      }
+      const call: unknown = message.tool_calls[0];
+      if (!call || typeof call !== 'object' || !('type' in call) || call.type !== 'function' || !('function' in call) || !call.function || typeof call.function !== 'object' || !('name' in call.function) || typeof call.function.name !== 'string' || !('arguments' in call.function) || typeof call.function.arguments !== 'string') {
+        throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected an invalid tool action. Please try again.', 502, true);
+      }
+      let args: unknown;
+      try { args = JSON.parse(call.function.arguments); }
+      catch { throw new ModelError('MODEL_ARGUMENTS_INVALID', 'The assistant returned invalid tool arguments. Please try again.', 502, true); }
+      return { type: 'tool', name: call.function.name, args };
+    }
+    return { type: 'answer', content: typeof message.content === 'string' ? message.content : '' };
+  }
+
+  protected createActStreamDecoder(): {
+    push(chunk: unknown, onText: (text: string) => void): void;
+    finish(): { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string };
+  } {
+    let sawTool = false;
+    let toolName = '';
+    let toolArgs = '';
+    let content = '';
+    return {
+      push(chunk: unknown, onText: (text: string) => void): void {
+        if (!chunk || typeof chunk !== 'object' || !('choices' in chunk) || !Array.isArray(chunk.choices)) {
+          throw new ModelError('MODEL_RESPONSE_SCHEMA', 'The assistant returned an invalid stream chunk. Please try again.', 502, true);
+        }
+        if (chunk.choices.length === 0) return;
+        const choice: unknown = chunk.choices[0];
+        if (!choice || typeof choice !== 'object') {
+          throw new ModelError('MODEL_RESPONSE_SCHEMA', 'The assistant returned an invalid stream chunk. Please try again.', 502, true);
+        }
+        const delta = 'delta' in choice ? choice.delta : undefined;
+        if (!delta || typeof delta !== 'object') return;
+        if ('refusal' in delta && delta.refusal) {
+          throw new ModelError('MODEL_REFUSED', 'The assistant declined that request. Please rephrase it.');
+        }
+        if ('tool_calls' in delta && Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
+          for (const entry of delta.tool_calls) {
+            if (!entry || typeof entry !== 'object') {
+              throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected an invalid tool action. Please try again.', 502, true);
+            }
+            const idx = 'index' in entry && typeof entry.index === 'number' ? entry.index : 0;
+            if (idx !== 0) {
+              throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected too many tools at once. Please try again.', 502, true);
+            }
+            sawTool = true;
+            if ('function' in entry && entry.function && typeof entry.function === 'object') {
+              const fn = entry.function as Record<string, unknown>;
+              if (typeof fn.name === 'string') toolName += fn.name;
+              if (typeof fn.arguments === 'string') toolArgs += fn.arguments;
+            }
+          }
+          return;
+        }
+        if (!sawTool && 'content' in delta && typeof delta.content === 'string' && delta.content) {
+          content += delta.content;
+          onText(delta.content);
+        }
+      },
+      finish(): { type: 'tool'; name: string; args: unknown } | { type: 'answer'; content: string } {
+        if (sawTool) {
+          if (!toolName.trim()) {
+            throw new ModelError('MODEL_TOOL_CALL_INVALID', 'The assistant selected an invalid tool action. Please try again.', 502, true);
+          }
+          let args: unknown;
+          try { args = JSON.parse(toolArgs.trim() ? toolArgs : '{}'); }
+          catch { throw new ModelError('MODEL_ARGUMENTS_INVALID', 'The assistant returned invalid tool arguments. Please try again.', 502, true); }
+          return { type: 'tool', name: toolName, args };
+        }
+        return { type: 'answer', content };
+      },
+    };
+  }
+
+  private choice(body: unknown): Record<string, unknown> {
+    if (!body || typeof body !== 'object' || !('choices' in body) || !Array.isArray(body.choices) || body.choices.length !== 1) {
+      throw new ModelError('MODEL_RESPONSE_SCHEMA', 'The assistant returned an invalid model response. Please try again.');
+    }
+    const choice: unknown = body.choices[0];
+    if (!choice || typeof choice !== 'object') {
+      throw new ModelError('MODEL_RESPONSE_SCHEMA', 'The assistant returned an invalid model response. Please try again.');
+    }
+    return choice as Record<string, unknown>;
+  }
+
+  private messageFromChoice(choice: Record<string, unknown>): Record<string, unknown> {
+    if (!('message' in choice) || !choice.message || typeof choice.message !== 'object') {
+      throw new ModelError('MODEL_RESPONSE_SCHEMA', 'The assistant returned an invalid model response. Please try again.');
+    }
+    if ('refusal' in choice.message && choice.message.refusal) {
+      throw new ModelError('MODEL_REFUSED', 'The assistant declined that request. Please rephrase it.');
+    }
+    return choice.message as Record<string, unknown>;
+  }
+}

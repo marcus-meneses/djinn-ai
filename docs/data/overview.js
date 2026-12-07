@@ -15,7 +15,7 @@ window.DJINN_DOCS.overview = `
   <div class="grid">
     <div class="card">
       <div class="card-title">@djinn-ai/core <span class="badge badge-core">0 deps</span></div>
-      <p>Crash-safe <code>DjinnEngine</code>, typed <code>State&lt;Schema&gt;</code>, <code>Step.*</code> / <code>Flow.*</code> transitions, hashed rotating continuation tokens, <code>EventStream</code>, <code>StoreAdapter</code> / <code>FileStoreAdapter</code> / <code>FlowStore</code>, and optional Express middleware.</p>
+      <p>Crash-safe <code>DjinnEngine</code>, typed <code>State&lt;Schema&gt;</code>, <code>Step.*</code> / <code>Flow.*</code> transitions, hashed rotating continuation tokens, <code>EventStream</code> (<code>model.usage</code>), <code>StoreAdapter</code> / <code>FileStoreAdapter</code> / <code>MemoryStoreAdapter</code> / <code>FlowStore</code>, and optional Express middleware.</p>
     </div>
     <div class="card">
       <div class="card-title">@djinn-ai/llm <span class="badge badge-llm">core + ajv</span></div>
