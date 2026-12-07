@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, check, test & pack (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install workspace dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build all production packages
+        run: npm run build
+
+      - name: Typecheck all production packages
+        run: npm run check
+
+      - name: Run unit and conformance tests
+        run: npm test
+
+      - name: Verify npm tarballs (ESM, CJS, DTS, dependencies)
+        run: npm run pack:check
+
+      - name: Syntax check docs scripts
+        run: |
+          node --check docs/app.js
+          node --check docs/data/overview.js
+          node --check docs/data/concepts.js
+          node --check docs/data/getting-started.js
+          node --check docs/data/reference.js
