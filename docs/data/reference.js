@@ -60,11 +60,17 @@ window.DJINN_DOCS.reference = `
           <td><code>on(type, fn)</code>, <code>emit(event)</code>, <code>run(fn, op)</code>, <code>model.usage</code>, <code>hasTextListener</code></td>
           <td>Out-of-band event registry (workflow, agent, <code>text.delta</code>, and <code>model.usage</code> token/latency telemetry) with <code>AsyncLocalStorage</code> per-call sink.</td>
         </tr>
-        <tr class="ref-item" data-search="core StoreAdapter FileStoreAdapter MemoryStoreAdapter FlowStore FlowSession exclusive load save delete deleteSession">
+        <tr class="ref-item" data-search="core StoreAdapter FileStoreAdapter MemoryStoreAdapter RedisStoreAdapter FlowStore FlowSession exclusive load save delete deleteSession">
           <td><span class="badge badge-core">@djinn-ai/core</span></td>
           <td><code>StoreAdapter</code> / <code>FileStoreAdapter</code> / <code>MemoryStoreAdapter</code> / <code>FlowStore</code></td>
           <td><code>exclusive(id, op)</code>, <code>load(id)</code>, <code>save(id, record)</code>, <code>delete(id)</code>, <code>new FlowStore(adapter)</code></td>
           <td>4-method schema-agnostic storage adapter port, atomic JSON file adapter, in-memory adapter, and validated <code>FlowSession</code> store.</td>
+        </tr>
+        <tr class="ref-item" data-search="redis store-redis RedisStoreAdapter exclusive load save delete ping close keyPrefix lockTtlMs">
+          <td><span class="badge badge-core">@djinn-ai/store-redis</span></td>
+          <td><code>RedisStoreAdapter</code></td>
+          <td><code>new RedisStoreAdapter(opts)</code>, <code>exclusive(id, op)</code>, <code>load(id)</code>, <code>save(id, record)</code>, <code>delete(id)</code>, <code>ping()</code>, <code>close()</code></td>
+          <td>Zero-extra-dependency distributed Redis <code>StoreAdapter</code> with <code>SET NX PX</code> locks, automatic renewal, Lua compare-and-delete release, and <code>AUTH</code>/TLS support.</td>
         </tr>
         <tr class="ref-item" data-search="core InteractionDeadline Diagnostics Logger ConsoleLogger NoopLogger DjinnError">
           <td><span class="badge badge-core">@djinn-ai/core</span></td>

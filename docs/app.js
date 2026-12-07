@@ -38,7 +38,7 @@
         '<span class="tok-kw">$1</span>',
       )
       .replace(
-        /\b(DjinnLlm|DjinnDecision|DjinnEngine|Flow|Step|SubStep|State|Agent|Toolbox|CodeTool|LocalTool|Mcp|McpServer|OpenAIModel|GeminiModel|AnthropicModel|TypesafeDecisionModel|StoreAdapter|FileStoreAdapter|MemoryStoreAdapter|FlowStore|FlowSession|AgentStore|AgentSession|ModelUsage|StepContext|StepResult|Promise|Record|string|number|boolean)\b/g,
+        /\b(DjinnLlm|DjinnDecision|DjinnEngine|Flow|Step|SubStep|State|Agent|Toolbox|CodeTool|LocalTool|Mcp|McpServer|OpenAIModel|GeminiModel|AnthropicModel|TypesafeDecisionModel|StoreAdapter|FileStoreAdapter|MemoryStoreAdapter|RedisStoreAdapter|FlowStore|FlowSession|AgentStore|AgentSession|ModelUsage|StepContext|StepResult|Promise|Record|string|number|boolean)\b/g,
         '<span class="tok-type">$1</span>',
       )
       .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');

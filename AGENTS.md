@@ -4,13 +4,14 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 
 ## Workspace operations
 
-- **Repository layout:** Root `package.json` manages six publishable npm workspaces:
+- **Repository layout:** Root `package.json` manages seven publishable npm workspaces:
   - `djinn-core/` (`@djinn-ai/core`) — zero runtime dependencies.
   - `djinn-llm/` (`@djinn-ai/llm`) — depends on `@djinn-ai/core` + `ajv`.
   - `djinn-decision/` (`@djinn-ai/decision`) — depends only on `@djinn-ai/core`.
   - `djinn-agent/` (`@djinn-ai/agent`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
   - `djinn-mcp/` (`@djinn-ai/mcp`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
   - `djinn-rag/` (`@djinn-ai/rag`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
+  - `djinn-store-redis/` (`@djinn-ai/store-redis`) — depends only on `@djinn-ai/core` (zero third-party deps).
 - **Local examples:** `examples/` is gitignored and used for local manual verification against real LLM/MCP endpoints.
 - **Shell execution:** Each command tool call runs in a fresh shell session (working directory changes do not persist across calls). Use root workspace scripts (`npm run build`, `npm run check`, `npm test`, `npm run pack:check`) or `-w @djinn-ai/<pkg>`.
 - **Workspace cleanliness:** Do not write temporary `.*.log` files or ad-hoc debug scripts into `./`. Keep scratch files in the Antigravity conversation scratch directory.
@@ -47,7 +48,7 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 
 ## Persistence and safety
 
-- **Port & Adapter storage:** `StoreAdapter` (`@djinn-ai/core`) is the schema-agnostic 4-method persistence port (`exclusive`, `load`, `save`, `delete`). Built-in adapters are `FileStoreAdapter` (single-process atomic JSON files) and `MemoryStoreAdapter` (in-memory deep-cloned JSON records). Domain stores wrap any `StoreAdapter`: `FlowStore` (`@djinn-ai/core`, validates `FlowSession`) and `AgentStore` (`@djinn-ai/agent`, validates `AgentSession`).
+- **Port & Adapter storage:** `StoreAdapter` (`@djinn-ai/core`) is the schema-agnostic 4-method persistence port (`exclusive`, `load`, `save`, `delete`). Built-in adapters are `FileStoreAdapter` (single-process atomic JSON files), `MemoryStoreAdapter` (in-memory deep-cloned JSON records), and `RedisStoreAdapter` (`@djinn-ai/store-redis`, distributed `SET NX PX` locks + Lua renewal/release). All adapters are verified by the shared conformance suite (`djinn-core/tests/store-contract.mjs`). Domain stores wrap any `StoreAdapter`: `FlowStore` (`@djinn-ai/core`, validates `FlowSession`) and `AgentStore` (`@djinn-ai/agent`, validates `AgentSession`).
 - Generate random opaque continuation tokens and persist only SHA-256 hashes. Consume a token durably before executing work; rotate after each accepted interaction.
 - Serialize session operations via `StoreAdapter.exclusive()`. Never automatically retry uncertain or failed external operations. Recovery (`recover()`, `rollback()`) is a trusted application operation.
 - Store JSON-compatible session data only (`State`). Diagnostics always redact secrets and credentials; never add continuation tokens to model requests.

@@ -7,13 +7,14 @@
     "djinn-decision",
     "djinn-agent",
     "djinn-mcp",
-    "djinn-rag"
+    "djinn-rag",
+    "djinn-store-redis"
   ],
   "scripts": {
-    "build": "npm run build -w @djinn-ai/core && npm run build -w @djinn-ai/llm && npm run build -w @djinn-ai/decision && npm run build -w @djinn-ai/agent && npm run build -w @djinn-ai/mcp && npm run build -w @djinn-ai/rag",
-    "check": "npm run check -w @djinn-ai/core && npm run check -w @djinn-ai/llm && npm run check -w @djinn-ai/decision && npm run check -w @djinn-ai/agent && npm run check -w @djinn-ai/mcp && npm run check -w @djinn-ai/rag",
-    "test": "npm run test -w @djinn-ai/core && npm run test -w @djinn-ai/llm && npm run test -w @djinn-ai/decision && npm run test -w @djinn-ai/agent && npm run test -w @djinn-ai/mcp && npm run test -w @djinn-ai/rag",
-    "pack:check": "npm run pack:check -w @djinn-ai/core && npm run pack:check -w @djinn-ai/llm && npm run pack:check -w @djinn-ai/decision && npm run pack:check -w @djinn-ai/agent && npm run pack:check -w @djinn-ai/mcp && npm run pack:check -w @djinn-ai/rag"
+    "build": "npm run build -w @djinn-ai/core && npm run build -w @djinn-ai/llm && npm run build -w @djinn-ai/decision && npm run build -w @djinn-ai/agent && npm run build -w @djinn-ai/mcp && npm run build -w @djinn-ai/rag && npm run build -w @djinn-ai/store-redis",
+    "check": "npm run check -w @djinn-ai/core && npm run check -w @djinn-ai/llm && npm run check -w @djinn-ai/decision && npm run check -w @djinn-ai/agent && npm run check -w @djinn-ai/mcp && npm run check -w @djinn-ai/rag && npm run check -w @djinn-ai/store-redis",
+    "test": "npm run test -w @djinn-ai/core && npm run test -w @djinn-ai/llm && npm run test -w @djinn-ai/decision && npm run test -w @djinn-ai/agent && npm run test -w @djinn-ai/mcp && npm run test -w @djinn-ai/rag && npm run test -w @djinn-ai/store-redis",
+    "pack:check": "npm run pack:check -w @djinn-ai/core && npm run pack:check -w @djinn-ai/llm && npm run pack:check -w @djinn-ai/decision && npm run pack:check -w @djinn-ai/agent && npm run pack:check -w @djinn-ai/mcp && npm run pack:check -w @djinn-ai/rag && npm run pack:check -w @djinn-ai/store-redis"
   },
   "devDependencies": {
     "@types/node": "^26.6.11"
