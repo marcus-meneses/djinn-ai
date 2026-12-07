@@ -63,6 +63,18 @@ function validateInterval(interval: RateInterval): readonly [number, number] {
 
 export type { RoutingDecision };
 
+function mergeStreamUsage(
+  prev: Omit<ModelUsage, 'latencyMs'> | undefined,
+  next: Omit<ModelUsage, 'latencyMs'>,
+): Omit<ModelUsage, 'latencyMs'> {
+  if (!prev) return next;
+  const inputTokens = next.inputTokens > 0 ? next.inputTokens : prev.inputTokens;
+  const outputTokens = next.outputTokens > 0 ? next.outputTokens : prev.outputTokens;
+  const totalTokens = next.inputTokens > 0 && next.totalTokens > 0 ? next.totalTokens : inputTokens + outputTokens;
+  const cachedTokens = next.cachedTokens ?? prev.cachedTokens;
+  return { inputTokens, outputTokens, totalTokens, ...(cachedTokens !== undefined ? { cachedTokens } : {}) };
+}
+
 /** Internal model failures carry only safe, actionable information. */
 export class ModelError extends DjinnError {
   constructor(code: string, message: string, statusCode = 502, readonly retryable = false, readonly retryAfterMs?: number) {
@@ -689,7 +701,7 @@ export abstract class LlmModel {
           throw new ModelError('MODEL_RESPONSE_INVALID_JSON', 'The assistant returned an unreadable stream chunk. Please try again.', 502, true);
         }
         const chunkUsage = this.extractUsage(parsed);
-        if (chunkUsage) rawUsage = chunkUsage;
+        if (chunkUsage) rawUsage = mergeStreamUsage(rawUsage, chunkUsage);
         const piece = this.decodeStreamChunk(parsed);
         if (piece) {
           accumulated += piece;
@@ -772,7 +784,7 @@ export abstract class LlmModel {
           throw new ModelError('MODEL_RESPONSE_INVALID_JSON', 'The assistant returned an unreadable stream chunk. Please try again.', 502, true);
         }
         const chunkUsage = this.extractUsage(parsed);
-        if (chunkUsage) rawUsage = chunkUsage;
+        if (chunkUsage) rawUsage = mergeStreamUsage(rawUsage, chunkUsage);
         decoder.push(parsed, onChunk);
       });
     } catch (error) {

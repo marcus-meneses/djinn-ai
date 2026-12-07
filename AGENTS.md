@@ -26,7 +26,7 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 
 ### Models, intent extraction, and flow routing
 
-- Both `DjinnLlm` and `DjinnDecision` share the unified `{ flows, model, store, state?, logger?, ... }` constructor with concrete provider model classes (`OpenAIModel`, `GeminiModel`, `TypesafeDecisionModel`, `GeminiDecisionModel`).
+- Both `DjinnLlm` and `DjinnDecision` share the unified `{ flows, model, store, state?, logger?, ... }` constructor with concrete provider model classes (`OpenAIModel`, `GeminiModel`, `AnthropicModel`, `TypesafeDecisionModel`, `GeminiDecisionModel`).
 - Before each flow selection in `@djinn-ai/llm`, extract a short transient user intent (512-token response budget, 160-character safety limit; no exact word-count rejection), then select using original input, intent, active flow, waiting instructions, concise parameterless flow tools, immediate previous reply (capped at 512 chars), and last 2 flow transitions.
 - Flows own transitions; the model selects only registered, currently permitted flows (flows with `routable: false` are excluded from idle routing but remain delegatable via `delegate()` and runnable via `execute()`).
 - Operational selection failures stay out of semantic conversation memory. Ambiguity uses `clarification_required`, preserves frames, and rotates the token without running steps.

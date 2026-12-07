@@ -78,11 +78,11 @@ window.DJINN_DOCS.reference = `
           <td><code>on(type, fn)</code>, <code>createSession(opts?)</code>, <code>deleteSession(id)</code>, <code>interact(req)</code>, <code>execute(req)</code>, <code>recover(id, opts)</code>, <code>rollback(id)</code>, <code>middleware(opts)</code></td>
           <td>LLM-routed flow runtime with intent extraction, permitted-flow selection, step model access, and <code>model.usage</code> telemetry.</td>
         </tr>
-        <tr class="ref-item" data-search="llm LlmModel OpenAIModel GeminiModel respond respondStream act eval rate select on">
+        <tr class="ref-item" data-search="llm LlmModel OpenAIModel GeminiModel AnthropicModel respond respondStream act eval rate select on usage">
           <td><span class="badge badge-llm">@djinn-ai/llm</span></td>
-          <td><code>LlmModel</code> / <code>OpenAIModel</code> / <code>GeminiModel</code></td>
+          <td><code>LlmModel</code> / <code>OpenAIModel</code> / <code>GeminiModel</code> / <code>AnthropicModel</code></td>
           <td><code>on(type, fn)</code>, <code>respond(inst, input, schema?)</code>, <code>respondStream(inst, input, onDelta)</code>, <code>act(opts)</code>, <code>eval(criteria, input)</code>, <code>rate(criteria, input, interval?)</code>, <code>select(ctx)</code></td>
-          <td>Concrete provider clients with per-instance rate limiting, Ajv validation, boolean/numeric evaluation helpers, and automatic SSE streaming.</td>
+          <td>Concrete provider clients (OpenAI, Gemini, Anthropic Messages API) with per-instance rate limiting, Ajv validation, <code>ModelUsage</code> telemetry, boolean/numeric evaluation helpers, and automatic SSE streaming.</td>
         </tr>
         <tr class="ref-item" data-search="llm Mcp Tool provide get tools call close">
           <td><span class="badge badge-llm">@djinn-ai/llm</span></td>

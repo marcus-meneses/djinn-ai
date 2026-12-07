@@ -1,5 +1,5 @@
 export { DjinnLlm } from './djinn-llm.js';
-export { LlmModel, OpenAIModel, GeminiModel, ModelError } from './model/client.js';
+export { LlmModel, OpenAIModel, GeminiModel, AnthropicModel, ModelError } from './model/client.js';
 export { Mcp, Tool } from './mcp/mcp.js';
 export { LocalTool } from './tools/local-tool.js';
 export { CodeTool } from './tools/code-tool.js';
