@@ -108,11 +108,11 @@ window.DJINN_DOCS.reference = `
           <td><code>new Toolbox(entries)</code>, <code>register(entry)</code>, <code>enable(names)</code>, <code>disable(names)</code>, <code>list()</code>, <code>describe(name)</code>, <code>call(name, args, opts?)</code></td>
           <td>Tool catalog &amp; sole scope manager composing <code>CodeTool | LocalTool | Tool | Mcp</code> with immutable allowlist/denylist views.</td>
         </tr>
-        <tr class="ref-item" data-search="decision DjinnDecision TypesafeDecisionModel GeminiDecisionModel createSession deleteSession eval noul choice score respond on">
+        <tr class="ref-item" data-search="decision DjinnDecision DecisionError DecisionRateLimit TypesafeDecisionModel GeminiDecisionModel createSession deleteSession eval noul choice score respond on usage">
           <td><span class="badge badge-decision">@djinn-ai/decision</span></td>
-          <td><code>DjinnDecision&lt;Schema&gt;</code> / <code>DecisionModel</code></td>
+          <td><code>DjinnDecision&lt;Schema&gt;</code> / <code>DecisionModel</code> / <code>DecisionError</code></td>
           <td><code>on(type, fn)</code>, <code>createSession(opts?)</code>, <code>deleteSession(id)</code>, <code>interact(req)</code>, <code>execute(req)</code>, <code>eval()</code>, <code>noul()</code>, <code>choice()</code>, <code>score()</code>, <code>respond()</code></td>
-          <td>Deterministic Decision-API flow runtime and concrete <code>TypesafeDecisionModel</code> / <code>GeminiDecisionModel</code> clients.</td>
+          <td>Deterministic Decision-API flow runtime (zero third-party deps) with concrete <code>TypesafeDecisionModel</code> / <code>GeminiDecisionModel</code> clients, normalized <code>DecisionError</code>, opt-in <code>rateLimit</code>, and <code>model.usage</code> telemetry.</td>
         </tr>
         <tr class="ref-item" data-search="agent Agent StatefulAgent StatelessAgent AgentStore AgentSession FileStoreAdapter MemoryStoreAdapter StoreAdapter store sessionId deleteSession defaultTools clarify confirm suspend run on maxTurns maxToolResultBytes history reset stateless usage ModelUsage">
           <td><span class="badge badge-agent">@djinn-ai/agent</span></td>

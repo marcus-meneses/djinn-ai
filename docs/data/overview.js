@@ -19,19 +19,23 @@ window.DJINN_DOCS.overview = `
     </div>
     <div class="card">
       <div class="card-title">@djinn-ai/llm <span class="badge badge-llm">core + ajv</span></div>
-      <p><code>DjinnLlm</code> router, <code>OpenAIModel</code> &amp; <code>GeminiModel</code> with automatic SSE streaming, per-instance rate limiting, Streamable HTTP <code>Mcp</code> client, <code>CodeTool</code>, <code>LocalTool</code>, and <code>Toolbox</code>.</p>
+      <p><code>DjinnLlm</code> router, <code>OpenAIModel</code>, <code>GeminiModel</code>, &amp; <code>AnthropicModel</code> with automatic SSE streaming, <code>ModelUsage</code> telemetry, per-instance rate limiting, Streamable HTTP <code>Mcp</code> client, <code>CodeTool</code>, <code>LocalTool</code>, and <code>Toolbox</code>.</p>
     </div>
     <div class="card">
       <div class="card-title">@djinn-ai/decision <span class="badge badge-decision">core only</span></div>
-      <p><code>DjinnDecision</code> deterministic flow router using <code>TypesafeDecisionModel</code> &amp; <code>GeminiDecisionModel</code> (<code>noul</code>, <code>choice</code>, <code>score</code>) with zero LLM tool-calling overhead.</p>
+      <p><code>DjinnDecision</code> deterministic flow router using <code>TypesafeDecisionModel</code> &amp; <code>GeminiDecisionModel</code> (<code>eval</code>, <code>noul</code>, <code>choice</code>, <code>score</code>) with normalized <code>DecisionError</code>, opt-in rate limiting, and zero LLM tool-calling overhead.</p>
     </div>
     <div class="card">
       <div class="card-title">@djinn-ai/agent <span class="badge badge-agent">core + llm</span></div>
-      <p>Bounded multi-turn tool-calling <code>Agent</code> (<code>maxTurns</code>, <code>maxToolResultBytes</code>, <code>AbortSignal</code>, live <code>.on()</code> streaming) runnable standalone or inside any <code>Step</code>.</p>
+      <p>Bounded multi-turn tool-calling <code>Agent</code> (<code>StatefulAgent</code> / <code>StatelessAgent</code>, <code>AgentStore</code>, suspendable tools, <code>Agent.defaultTools</code>, aggregated <code>ModelUsage</code>, live <code>.on()</code> streaming) runnable standalone or inside any <code>Step</code>.</p>
     </div>
     <div class="card">
       <div class="card-title">@djinn-ai/mcp <span class="badge badge-agent">core + llm</span></div>
       <p>Framework-agnostic Streamable HTTP <code>McpServer</code> exposing any Djinn <code>Toolbox</code> via <code>middleware()</code> (Express/Connect/Polka), <code>nodeHandler()</code> (<code>node:http</code>), or <code>handle()</code> (Fastify/Koa/Hono).</p>
+    </div>
+    <div class="card">
+      <div class="card-title">@djinn-ai/store-redis <span class="badge badge-core">core only</span></div>
+      <p>Zero-extra-dependency distributed <code>RedisStoreAdapter</code> (<code>SET NX PX</code> locks, automatic renewal, Lua compare-and-delete release, <code>AUTH</code>/TLS) plugging directly into <code>FlowStore</code> and <code>AgentStore</code>.</p>
     </div>
   </div>
 
@@ -64,7 +68,7 @@ window.DJINN_DOCS.overview = `
         </tr>
         <tr>
           <td><code>@djinn-ai/llm</code></td>
-          <td>Conversational LLM routing, OpenAI/Gemini models, MCP client, <code>CodeTool</code>, <code>LocalTool</code>, and <code>Toolbox</code>.</td>
+          <td>Conversational LLM routing, OpenAI/Gemini/Anthropic models, MCP client, <code>CodeTool</code>, <code>LocalTool</code>, and <code>Toolbox</code>.</td>
           <td><div class="install-slot" data-pkg="@djinn-ai/llm"></div></td>
         </tr>
         <tr>
@@ -81,6 +85,11 @@ window.DJINN_DOCS.overview = `
           <td><code>@djinn-ai/mcp</code></td>
           <td>Exposing any Djinn <code>Toolbox</code> as a Streamable HTTP MCP server on Express, Connect, Polka, Fastify, Hono, or raw <code>node:http</code>.</td>
           <td><div class="install-slot" data-pkg="@djinn-ai/llm @djinn-ai/mcp"></div></td>
+        </tr>
+        <tr>
+          <td><code>@djinn-ai/store-redis</code></td>
+          <td>Multi-process distributed Redis persistence &amp; locking for <code>FlowStore</code> and <code>AgentStore</code> with zero third-party deps.</td>
+          <td><div class="install-slot" data-pkg="@djinn-ai/core @djinn-ai/store-redis"></div></td>
         </tr>
       </tbody>
     </table>

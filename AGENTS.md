@@ -4,14 +4,14 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 
 ## Workspace operations
 
-- **Repository layout:** Root `package.json` manages seven publishable npm workspaces:
+- **Repository layout:** Root `package.json` manages six publishable npm workspaces (included in root `build`/`check`/`test`/`pack:check`):
   - `djinn-core/` (`@djinn-ai/core`) — zero runtime dependencies.
   - `djinn-llm/` (`@djinn-ai/llm`) — depends on `@djinn-ai/core` + `ajv`.
   - `djinn-decision/` (`@djinn-ai/decision`) — depends only on `@djinn-ai/core`.
   - `djinn-agent/` (`@djinn-ai/agent`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
   - `djinn-mcp/` (`@djinn-ai/mcp`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
-  - `djinn-rag/` (`@djinn-ai/rag`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
   - `djinn-store-redis/` (`@djinn-ai/store-redis`) — depends only on `@djinn-ai/core` (zero third-party deps).
+  - *Internal / workspace-private (excluded from root production build):* `djinn-rag/` (`@djinn-ai/rag`, `"private": true`).
 - **Local examples:** `examples/` is gitignored and used for local manual verification against real LLM/MCP endpoints.
 - **Shell execution:** Each command tool call runs in a fresh shell session (working directory changes do not persist across calls). Use root workspace scripts (`npm run build`, `npm run check`, `npm test`, `npm run pack:check`) or `-w @djinn-ai/<pkg>`.
 - **Workspace cleanliness:** Do not write temporary `.*.log` files or ad-hoc debug scripts into `./`. Keep scratch files in the Antigravity conversation scratch directory.

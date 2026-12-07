@@ -9,12 +9,12 @@ window.DJINN_DOCS.concepts = `
 
   <h2>1. Durable State Machines &amp; Frames</h2>
   <p>
-    A <code>Session</code> holds an active <code>Frame</code> (the currently running flow, its current step position, and its execution history), a <code>suspended</code> stack (for interruptions and delegations), and an <code>archive</code> of completed or terminated frames.
+    A <code>FlowSession</code> holds an active <code>Frame</code> (the currently running flow, its current step position, and its execution history), a <code>suspended</code> stack (for interruptions and delegations), and an <code>archive</code> of completed or terminated frames.
   </p>
   <ul>
     <li>Every session operation is serialized via <code>StoreAdapter.exclusive(sessionId, fn)</code>.</li>
     <li>Step execution and <code>onUndo</code> compensation are checkpointed to disk/storage <em>before and after</em> side effects run.</li>
-    <li><code>FileStoreAdapter</code> (atomic JSON files) and <code>MemoryStoreAdapter</code> (in-memory isolated snapshots) plug into both <code>FlowStore</code> and <code>AgentStore</code>, with lock-safe <code>deleteSession()</code> cleanup. Multi-process deployments implement the 4-method schema-agnostic <code>StoreAdapter</code> abstract class (<code>exclusive</code>, <code>load</code>, <code>save</code>, <code>delete</code>).</li>
+    <li><code>FileStoreAdapter</code> (atomic JSON files), <code>MemoryStoreAdapter</code> (in-memory isolated snapshots), and <code>RedisStoreAdapter</code> (<code>@djinn-ai/store-redis</code>, distributed <code>SET NX PX</code> locks with Lua renewal/release) all plug into both <code>FlowStore</code> and <code>AgentStore</code>, with lock-safe <code>deleteSession()</code> cleanup. Custom backends implement the 4-method schema-agnostic <code>StoreAdapter</code> abstract class (<code>exclusive</code>, <code>load</code>, <code>save</code>, <code>delete</code>).</li>
   </ul>
 
   <h2>2. Typed JSON-Only State (<code>State&lt;Schema&gt;</code>)</h2>
@@ -46,6 +46,7 @@ window.DJINN_DOCS.concepts = `
   <ul>
     <li><strong>Smart SSE gating:</strong> Plain JSON HTTP requests are used by default. <code>LlmModel.respond()</code> and <code>LlmModel.act()</code> automatically upgrade to real SSE token streaming <em>only</em> when a <code>'text.delta'</code> or <code>'*'</code> listener (or per-call <code>onEvent</code>) is attached.</li>
     <li><strong>Isolated per-request HTTP SSE:</strong> Passing <code>onEvent</code> to <code>interact({ input, token, onEvent })</code> scopes events via <code>AsyncLocalStorage</code> so concurrent HTTP requests never mix.</li>
+    <li><strong>Token &amp; latency telemetry:</strong> Every provider call (<code>respond</code>, <code>act</code>, <code>select</code>, <code>intent</code>, <code>eval</code>, <code>rate</code>) emits <code>model.usage</code> events on <code>EventStream</code> and surfaces structured <code>ModelUsage</code> on response/agent results.</li>
     <li><strong>Fault isolation:</strong> Throwing listeners are caught and ignored so a disconnected client socket can never corrupt a committed step or token rotation.</li>
   </ul>
 
