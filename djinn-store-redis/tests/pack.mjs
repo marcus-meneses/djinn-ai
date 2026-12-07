@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const root = resolve('.');
 const coreRoot = resolve(root, '../djinn-core');
 const temporary = await mkdtemp(join(tmpdir(), 'djinn-store-redis-package-'));
-const env = { ...process.env, npm_config_cache: join(root, '../node_modules/.cache/npm') };
+const env = { ...process.env, npm_config_cache: process.env.npm_config_cache || join(root, '../node_modules/.cache/npm') };
 const run = (command, args, cwd = temporary) => execFileSync(command, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 try {
   const [packedCore] = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporary], coreRoot));

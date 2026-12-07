@@ -383,3 +383,91 @@ tr:last-child td { border-bottom: 0; }
   .sidebar.open { transform: translateX(0); }
   .content { margin-left: 0; padding: 24px 18px 80px; }
 }
+
+/* Class documentation blocks, related links & step guides */
+h2[id], h3[id], h4[id], .class-block[id] {
+  scroll-margin-top: 76px;
+}
+
+.pkg-install {
+  margin: 12px 0 22px;
+  padding: 10px 14px;
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.class-block {
+  margin: 22px 0;
+  padding: 18px 20px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.class-block h3 {
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.class-block p:last-child { margin-bottom: 0; }
+
+.related-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -8px 0 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.related-links .cls-link {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+.related-links .cls-link:hover {
+  border-color: var(--accent);
+}
+
+.step-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  margin-right: 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.event-card {
+  margin: 12px 0;
+  padding: 12px 16px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.event-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.event-card p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.hidden { display: none !important; }

@@ -14,6 +14,8 @@ jobs:
   verify:
     name: Build, check, test & pack (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    env:
+      npm_config_cache: ${{ github.workspace }}/node_modules/.cache/npm
     strategy:
       fail-fast: false
       matrix:
@@ -48,5 +50,6 @@ jobs:
           node --check docs/app.js
           node --check docs/data/overview.js
           node --check docs/data/concepts.js
+          node --check docs/data/packages.js
           node --check docs/data/getting-started.js
           node --check docs/data/reference.js
