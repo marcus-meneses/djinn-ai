@@ -7,6 +7,7 @@ import {
   type DjinnEngineOptions,
   type Execution as CoreExecution,
   type Json,
+  type ModelUsage,
   type ReselectContext as CoreReselectContext,
   type ResumeContext as CoreResumeContext,
   type StateData,
@@ -16,12 +17,22 @@ import {
 } from '@djinn-ai/core';
 import type { DecisionModel } from './client.js';
 
+export interface DecisionRateLimit {
+  requestsPerMinute?: number;
+  maxConcurrent?: number;
+  cooldownMs?: number;
+  /** Maximum admission wait before rejecting with DECISION_THROTTLED; defaults to 0. */
+  maxWaitMs?: number;
+}
+
 export interface DecisionModelOptions {
   model: string;
   baseURL?: string;
   apiKey?: string;
   headers?: Record<string, string>;
   timeoutMs?: number;
+  /** Optional per-instance rate limit and provider cooldown tracker. Disabled by default. */
+  rateLimit?: DecisionRateLimit | false;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -73,7 +84,7 @@ export interface DecisionAccess {
   respond(payload: {
     state: unknown;
     questions: Record<string, DecisionQuestion>;
-  }): Promise<{ answers: Record<string, DecisionAnswer>; raw?: unknown }>;
+  }): Promise<{ answers: Record<string, DecisionAnswer>; raw?: unknown; usage?: ModelUsage }>;
 }
 
 export interface DecisionExtras extends Record<string, unknown> {

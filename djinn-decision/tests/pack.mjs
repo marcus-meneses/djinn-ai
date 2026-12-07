@@ -29,6 +29,6 @@ try {
     }).interact({ input: 'hi' });
     if (result.output !== 'ok' || typeof StoreAdapter !== 'function') throw Error('ESM failed');`);
   run(process.execPath, ['esm.mjs']);
-  run(process.execPath, ['-e', "const { DjinnDecision, TypesafeDecisionModel, GeminiDecisionModel, FlowStore, FileStoreAdapter, StoreAdapter, Logger } = require('@djinn-ai/decision'); if (!DjinnDecision || !TypesafeDecisionModel || !GeminiDecisionModel || !FlowStore || !FileStoreAdapter || !StoreAdapter || !Logger) throw Error('CJS failed'); for (const dep of ['express', 'ajv']) { try { require.resolve(dep); throw Error(dep + ' unexpectedly installed'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; } }"]);
+  run(process.execPath, ['-e', "const { DjinnDecision, DecisionError, TypesafeDecisionModel, GeminiDecisionModel, FlowStore, FileStoreAdapter, MemoryStoreAdapter, StoreAdapter, Logger } = require('@djinn-ai/decision'); if (!DjinnDecision || !DecisionError || !TypesafeDecisionModel || !GeminiDecisionModel || !FlowStore || !FileStoreAdapter || !MemoryStoreAdapter || !StoreAdapter || !Logger) throw Error('CJS failed'); for (const dep of ['express', 'ajv']) { try { require.resolve(dep); throw Error(dep + ' unexpectedly installed'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; } }"]);
   console.log('djinn-decision package check passed: clean tarball, zero third-party deps (no ajv/express), ESM/CJS verified.');
 } finally { await rm(temporary, { recursive: true, force: true }); }

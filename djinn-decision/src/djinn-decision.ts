@@ -20,7 +20,7 @@ import {
   type StreamEventType,
   type StreamHandler,
 } from '@djinn-ai/core';
-import { DecisionModel } from './client.js';
+import { DecisionError, DecisionModel } from './client.js';
 import type { DecisionAccess, DecisionExtras, DjinnDecisionOptions, Execution } from './types.js';
 
 function createDecisionAccess(model: DecisionModel, scope: AdapterScope): DecisionAccess {
@@ -94,7 +94,7 @@ async function selectWithDecision(model: DecisionModel, context: RoutingSelectio
           'Is userInput completely unclear, gibberish, or ambiguous even considering ALL availableFlows, previousReply, and the waitingStep? Answer false if userInput clearly matches any availableFlow (including greetings/smalltalk or status checks) or clearly answers previousReply/waitingStep (including short replies like "yes", "no", "proceed").',
       },
     },
-  });
+  }, 'select');
 
   const routingAnswer = decision.answers.routing as { value: string; probabilities?: Record<string, number>; confidence?: number };
   const ambiguityAnswer = decision.answers.is_ambiguous as { probability: number };
@@ -115,7 +115,16 @@ async function selectWithDecision(model: DecisionModel, context: RoutingSelectio
     return { type: 'continue' };
   }
   if (routingAnswer.value.startsWith('select_')) {
-    return { type: 'flow', flow: routingAnswer.value.replace(/^select_/, '') };
+    const selectedFlow = routingAnswer.value.replace(/^select_/, '');
+    if (!context.flows.some(f => f.id === selectedFlow)) {
+      throw new DecisionError(
+        'DECISION_SELECTION_NOT_PERMITTED',
+        'The decision service selected an unavailable task. Please rephrase your request.',
+        502,
+        true,
+      );
+    }
+    return { type: 'flow', flow: selectedFlow };
   }
   return { type: 'no_match' };
 }
@@ -129,8 +138,8 @@ export class DjinnDecision<StateSchema extends StateSchemaRecord<StateSchema> = 
     }
     const model = options.model;
     this.engine = new DjinnEngine<DecisionExtras, DecisionExtras, StateSchema>(
-      ({ deadline }): RuntimeAdapter<DecisionExtras, DecisionExtras> => {
-        model.bindDeadline(() => deadline.remaining);
+      ({ deadline, logs, stream }): RuntimeAdapter<DecisionExtras, DecisionExtras> => {
+        model.bindRuntime(deadline, logs, stream);
         return {
           metadata: model.metadata,
           secrets: model.secrets,
@@ -138,6 +147,9 @@ export class DjinnDecision<StateSchema extends StateSchemaRecord<StateSchema> = 
           createStepExtras: scope => ({ decision: createDecisionAccess(model, scope) }),
           createSubStepExtras: scope => ({ decision: createDecisionAccess(model, scope) }),
           normalizeSelectionError: (error: unknown): InteractionProblem => {
+            if (error instanceof DecisionError) {
+              return error.toProblem();
+            }
             if (error instanceof DjinnError) {
               return {
                 code: error.code,
@@ -148,7 +160,7 @@ export class DjinnDecision<StateSchema extends StateSchemaRecord<StateSchema> = 
             }
             return {
               code: 'SELECTION_FAILED',
-              message: error instanceof Error ? error.message : 'The assistant could not route that request. Please try again.',
+              message: 'The assistant could not route that request. Please try again.',
               statusCode: 502,
               retryable: true,
             };

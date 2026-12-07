@@ -1,5 +1,5 @@
 export { DjinnDecision } from './djinn-decision.js';
-export { DecisionModel, TypesafeDecisionModel, GeminiDecisionModel } from './client.js';
+export { DecisionModel, DecisionError, TypesafeDecisionModel, GeminiDecisionModel } from './client.js';
 export { Step, SubStep, Flow } from './types.js';
 export {
   DjinnEngine,
@@ -23,6 +23,7 @@ export {
 } from '@djinn-ai/core';
 export type {
   DecisionModelOptions,
+  DecisionRateLimit,
   DecisionQuestion,
   DecisionNoulQuestion,
   DecisionChoiceQuestion,
@@ -77,6 +78,7 @@ export type {
   MiddlewareResponse,
   MiddlewareOptions,
   MiddlewareNext,
+  ModelUsage,
   StreamEvent,
   StreamEventType,
   StreamEventByType,
