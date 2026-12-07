@@ -1,6 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Json, StepResult } from './types.js';
 
+export interface ModelUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  cachedTokens?: number;
+  latencyMs: number;
+}
+
 export type StreamEvent =
   | { type: 'flow.selected'; flow: string | null; decision: 'flow' | 'continue' | 'no_match' | 'clarify' }
   | { type: 'step.start'; flow: string; step: string; executionId: string }
@@ -10,6 +18,16 @@ export type StreamEvent =
   | { type: 'rollback.start'; flow: string; reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' }
   | { type: 'rollback.end'; flow: string; reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' }
   | { type: 'text.delta'; text: string }
+  | {
+      type: 'model.usage';
+      model: string;
+      operation: 'respond' | 'act' | 'select' | 'intent' | 'eval' | 'rate';
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+      cachedTokens?: number;
+      latencyMs: number;
+    }
   | { type: 'agent.turn.start'; turn: number }
   | { type: 'agent.tool.start'; turn: number; tool: string; args: Record<string, Json> }
   | { type: 'agent.tool.end'; turn: number; tool: string; ok: boolean; durationMs: number }

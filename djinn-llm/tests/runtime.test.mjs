@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DjinnLlm, OpenAIModel, State, SybilError, FlowStore, FileStoreAdapter } from '../dist/index.js';
+import { DjinnLlm, OpenAIModel, State, DjinnError, FlowStore, FileStoreAdapter } from '../dist/index.js';
 import express from 'express';
 
 const noop = async () => {};
@@ -37,7 +37,7 @@ async function fixture(t, flows, model = choose, options = {}) {
   const store = new FlowStore(new FileStoreAdapter(directory));
   return { directory, store, agent: runtime(model, flows, { store, ...options }) };
 }
-const expectCode = code => error => error instanceof SybilError && error.code === code;
+const expectCode = code => error => error instanceof DjinnError && error.code === code;
 const waitingFlow = () => flow({
   start: step(() => ({ type: 'wait', resume: 'finish', instructions: 'Expect a name.', result: 'prepared', output: 'Name?' })),
   finish: step(({ input }) => ({ type: 'complete', output: input })),
@@ -467,7 +467,7 @@ test('middleware owns parsing and validation and forwards sanitized errors befor
   const app = express();
   const handleError = (error, _req, res, _next) => {
     errors.push(error);
-    assert.ok(error instanceof SybilError);
+    assert.ok(error instanceof DjinnError);
     res.status(error.statusCode).json({ error: { code: error.code, message: error.message } });
   };
   app.post('/agent', agent.middleware(), handleError);

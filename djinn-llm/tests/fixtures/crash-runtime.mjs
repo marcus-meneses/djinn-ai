@@ -42,7 +42,7 @@ export function crashRuntime(directory, scenario, checkpoint = async () => {}) {
   const cancel = { id: 'cancel', description: 'Cancel work', initial: 'cancel', interrupts: { main: 'compensate' },
     steps: { cancel: { instructions: 'Process the supplied test input.', onExecute: () => ({ type: 'complete', output: 'canceled' }), onUndo() {} } } };
   const store = {
-    exclusive: base.exclusive.bind(base), load: base.load.bind(base),
+    exclusive: base.exclusive.bind(base), load: base.load.bind(base), delete: base.delete.bind(base),
     async save(session) {
       await base.save(session);
       const last = session.active?.history.at(-1);

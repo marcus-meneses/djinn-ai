@@ -10,5 +10,3 @@ export class DjinnError extends Error {
   }
 }
 
-export const SybilError = DjinnError;
-export type SybilError = DjinnError;

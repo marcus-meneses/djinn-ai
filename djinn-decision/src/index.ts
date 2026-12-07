@@ -1,4 +1,4 @@
-export { DjinnDecision, DjinnLite } from './djinn-decision.js';
+export { DjinnDecision } from './djinn-decision.js';
 export { DecisionModel, TypesafeDecisionModel, GeminiDecisionModel } from './client.js';
 export { Step, SubStep, Flow } from './types.js';
 export {
@@ -6,6 +6,7 @@ export {
   DjinnError,
   StoreAdapter,
   FileStoreAdapter,
+  MemoryStoreAdapter,
   FlowStore,
   State,
   Logger,

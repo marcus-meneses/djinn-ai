@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import express from 'express';
-import { DjinnLlm, OpenAIModel, SybilError } from '../dist/index.js';
+import { DjinnLlm, OpenAIModel, DjinnError } from '../dist/index.js';
 
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const completion = () => Response.json({ choices: [{ message: { tool_calls: [{ type: 'function', function: {
@@ -172,7 +172,7 @@ test('HTTP throttles include Retry-After and a fresh usable continuation', async
 
 test('invalid limits are rejected, and explicit disabling is reserved for controlled tests', async () => {
   for (const rateLimit of [null, [], 'bad', { requestsPerMinute: 0 }, { requestsPerMinute: 1.5 }, { maxConcurrent: -1 }, { cooldownMs: NaN }]) {
-    assert.throws(() => new DjinnLlm({ model: model(rateLimit), flows }), error => error instanceof SybilError && error.code === 'INVALID_MODEL');
+    assert.throws(() => new DjinnLlm({ model: model(rateLimit), flows }), error => error instanceof DjinnError && error.code === 'INVALID_MODEL');
   }
   let calls = 0;
   const agent = new DjinnLlm({ model: model(false, withIntent(async () => { calls++; return completion(); })), flows, store: memoryStore() });

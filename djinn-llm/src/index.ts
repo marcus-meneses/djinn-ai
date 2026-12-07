@@ -1,4 +1,4 @@
-export { DjinnLlm, Djinn, Sybil } from './djinn-llm.js';
+export { DjinnLlm } from './djinn-llm.js';
 export { LlmModel, OpenAIModel, GeminiModel, ModelError } from './model/client.js';
 export { Mcp, Tool } from './mcp/mcp.js';
 export { LocalTool } from './tools/local-tool.js';
@@ -8,9 +8,9 @@ export { Step, SubStep, Flow } from './types.js';
 export {
   DjinnEngine,
   DjinnError,
-  SybilError,
   StoreAdapter,
   FileStoreAdapter,
+  MemoryStoreAdapter,
   FlowStore,
   State,
   Logger,
@@ -85,10 +85,10 @@ export type {
   LogLevel,
   RecoveryOptions,
   DjinnMiddleware,
-  SybilMiddleware,
   MiddlewareResponse,
   MiddlewareOptions,
   MiddlewareNext,
+  ModelUsage,
   StreamEvent,
   StreamEventType,
   StreamEventByType,

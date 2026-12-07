@@ -33,4 +33,9 @@ export class FlowStore {
     validateFlowSession(session, session.id);
     await this.adapter.save(session.id, session as unknown as Json);
   }
+
+  async delete(id: string): Promise<void> {
+    validateId(id);
+    await this.adapter.delete(id);
+  }
 }

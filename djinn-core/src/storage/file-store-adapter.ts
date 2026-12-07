@@ -67,4 +67,11 @@ export class FileStoreAdapter extends StoreAdapter {
       await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
     }
   }
+
+  async delete(id: string): Promise<void> {
+    validateId(id);
+    await unlink(join(this.directory, `${id}.json`)).catch(error => {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    });
+  }
 }

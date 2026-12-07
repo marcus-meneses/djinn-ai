@@ -191,5 +191,3 @@ export class DjinnDecision<StateSchema extends StateSchemaRecord<StateSchema> = 
   }
 }
 
-export const DjinnLite = DjinnDecision;
-export type DjinnLite = DjinnDecision;

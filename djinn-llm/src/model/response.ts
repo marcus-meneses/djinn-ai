@@ -1,5 +1,5 @@
 import { Ajv, type ValidateFunction } from 'ajv';
-import { assertJson, DjinnError as SybilError, type Json } from '@djinn-ai/core';
+import { assertJson, DjinnError, type Json } from '@djinn-ai/core';
 import type { ResponseSchema } from '../types.js';
 
 // Contract validation is synchronous and never coerces or repairs model data.
@@ -10,7 +10,7 @@ const validators = new WeakMap<object, Contract<unknown>>();
 /** Compile trusted application contracts before any model operation starts. */
 export function responseContract<T extends Json>(schema: ResponseSchema<T> | Record<string, Json>): Contract<T> {
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
-    throw new SybilError('INVALID_RESPONSE_SCHEMA', 'Provide a JSON response schema', 400);
+    throw new DjinnError('INVALID_RESPONSE_SCHEMA', 'Provide a JSON response schema', 400);
   }
   const cached = validators.get(schema);
   if (cached) return cached as Contract<T>;
@@ -23,6 +23,6 @@ export function responseContract<T extends Json>(schema: ResponseSchema<T> | Rec
     validators.set(schema, contract);
     return contract;
   } catch {
-    throw new SybilError('INVALID_RESPONSE_SCHEMA', 'Provide a valid synchronous response schema', 400);
+    throw new DjinnError('INVALID_RESPONSE_SCHEMA', 'Provide a valid synchronous response schema', 400);
   }
 }

@@ -14,7 +14,6 @@ export interface MiddlewareOptions {
 }
 export type MiddlewareNext = (error?: unknown) => void;
 export type DjinnMiddleware = (request: { body?: unknown }, response: MiddlewareResponse, next?: MiddlewareNext) => Promise<void>;
-export type SybilMiddleware = DjinnMiddleware;
 
 function parserFailure(error: unknown): DjinnError {
   const type = error && typeof error === 'object' && 'type' in error ? error.type : null;

@@ -6,6 +6,7 @@ import {
   validateId,
   type InteractionProblem,
   type Json,
+  type ModelUsage,
   type StreamEventByType,
   type StreamEventType,
   type StreamHandler,
@@ -125,6 +126,7 @@ export interface AgentSuccess {
   trace: AgentTraceStep[];
   history: AgentHistoryEntry[];
   sessionId?: string;
+  usage?: ModelUsage;
 }
 
 export interface AgentSuspend {
@@ -134,12 +136,29 @@ export interface AgentSuspend {
   trace: AgentTraceStep[];
   history: AgentHistoryEntry[];
   sessionId?: string;
+  usage?: ModelUsage;
 }
 
 export type AgentResult =
   | { ok: true; status: 'completed'; value: AgentSuccess }
   | { ok: true; status: 'suspended'; value: AgentSuspend }
-  | { ok: false; problem: InteractionProblem; turns: number; trace: AgentTraceStep[]; history: AgentHistoryEntry[]; sessionId?: string };
+  | { ok: false; problem: InteractionProblem; turns: number; trace: AgentTraceStep[]; history: AgentHistoryEntry[]; sessionId?: string; usage?: ModelUsage };
+
+function addUsage(total: ModelUsage | undefined, next: ModelUsage | undefined): ModelUsage | undefined {
+  if (!next) return total;
+  if (!total) return { ...next };
+  const cachedTokens =
+    total.cachedTokens !== undefined || next.cachedTokens !== undefined
+      ? (total.cachedTokens ?? 0) + (next.cachedTokens ?? 0)
+      : undefined;
+  return {
+    inputTokens: total.inputTokens + next.inputTokens,
+    outputTokens: total.outputTokens + next.outputTokens,
+    totalTokens: total.totalTokens + next.totalTokens,
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+    latencyMs: total.latencyMs + next.latencyMs,
+  };
+}
 
 function isModelLike(value: unknown): value is LlmModel | ModelAccess {
   if (value instanceof LlmModel) return true;
@@ -368,6 +387,8 @@ export class StatelessAgent {
     const baseInput = structuredClone(rawInput);
     const trace: AgentTraceStep[] = [];
     const sidField = sessionId ? { sessionId } : {};
+    let totalUsage: ModelUsage | undefined;
+    const modelName = this.model instanceof LlmModel ? this.model.model : 'unknown';
 
     const buildNextHistory = (terminal?: AgentHistoryEntry): AgentHistoryEntry[] => [
       ...structuredClone(priorHistory),
@@ -386,6 +407,7 @@ export class StatelessAgent {
             trace: structuredClone(trace),
             history: turn === 1 ? structuredClone(priorHistory) : buildNextHistory(),
             ...sidField,
+            ...(totalUsage ? { usage: totalUsage } : {}),
           };
         }
 
@@ -409,6 +431,11 @@ export class StatelessAgent {
             : {}),
         });
 
+        if (action.usage) {
+          totalUsage = addUsage(totalUsage, action.usage);
+          this.stream.emit({ type: 'model.usage', model: modelName, operation: 'act', ...action.usage });
+        }
+
         if (!action.ok) {
           this.stream.emit({ type: 'agent.turn.end', turn });
           return {
@@ -418,6 +445,7 @@ export class StatelessAgent {
             trace: structuredClone(trace),
             history: buildNextHistory(),
             ...sidField,
+            ...(totalUsage ? { usage: totalUsage } : {}),
           };
         }
 
@@ -436,6 +464,7 @@ export class StatelessAgent {
               trace: structuredClone(trace),
               history: nextHistory,
               ...sidField,
+              ...(totalUsage ? { usage: totalUsage } : {}),
             },
           };
         }
@@ -456,6 +485,7 @@ export class StatelessAgent {
               trace: structuredClone(trace),
               history: nextHistory,
               ...sidField,
+              ...(totalUsage ? { usage: totalUsage } : {}),
             },
           };
         }
@@ -482,6 +512,7 @@ export class StatelessAgent {
             trace: structuredClone(trace),
             history: buildNextHistory(),
             ...sidField,
+            ...(totalUsage ? { usage: totalUsage } : {}),
           };
         }
       }
@@ -498,6 +529,7 @@ export class StatelessAgent {
         trace: structuredClone(trace),
         history: buildNextHistory(),
         ...sidField,
+        ...(totalUsage ? { usage: totalUsage } : {}),
       };
     });
   }

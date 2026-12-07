@@ -1,12 +1,12 @@
 export { DjinnEngine } from './core/engine.js';
-export { DjinnError, SybilError } from './core/errors.js';
+export { DjinnError } from './core/errors.js';
 export { Diagnostics } from './core/diagnostics.js';
 export { Logger, ConsoleLogger, NoopLogger, toLogHandler } from './core/logger.js';
 export { State } from './core/state.js';
 export type { StateData, StateSchemaRecord } from './core/state.js';
 export { InteractionDeadline } from './core/deadline.js';
 export { EventStream } from './core/stream.js';
-export type { StreamEvent, StreamEventType, StreamEventByType, StreamHandler } from './core/stream.js';
+export type { ModelUsage, StreamEvent, StreamEventType, StreamEventByType, StreamHandler } from './core/stream.js';
 export { assertJson, validateId, validateFlowSession, validOutcome } from './core/validation.js';
 export { Step, Flow } from './core/types.js';
 export { SubStep } from './core/substep.js';
@@ -14,6 +14,7 @@ export { next, wait, complete, fail, delegate, restart } from './core/transition
 export type { NextOptions, WaitOptions, CompleteOptions, FailOptions, DelegateOptions } from './core/transitions.js';
 export { StoreAdapter } from './storage/adapter.js';
 export { FileStoreAdapter } from './storage/file-store-adapter.js';
+export { MemoryStoreAdapter } from './storage/memory-store-adapter.js';
 export { FlowStore } from './storage/flow-store.js';
 export { createMiddleware } from './integrations/express.js';
 export type { LogHandler, LoggerInput } from './core/logger.js';
@@ -59,4 +60,4 @@ export type {
   LogLevel,
   RecoveryOptions,
 } from './core/types.js';
-export type { DjinnMiddleware, SybilMiddleware, MiddlewareResponse, MiddlewareOptions, MiddlewareNext } from './integrations/express.js';
+export type { DjinnMiddleware, MiddlewareResponse, MiddlewareOptions, MiddlewareNext } from './integrations/express.js';

@@ -10,4 +10,5 @@ export abstract class StoreAdapter {
   abstract exclusive<T>(id: string, operation: () => Promise<T>): Promise<T>;
   abstract load(id: string): Promise<Json | null>;
   abstract save(id: string, record: Json): Promise<void>;
+  abstract delete(id: string): Promise<void>;
 }

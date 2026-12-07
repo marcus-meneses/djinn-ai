@@ -4,11 +4,13 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 
 ## Workspace operations
 
-- **Repository layout:** Root `package.json` manages four publishable npm workspaces:
+- **Repository layout:** Root `package.json` manages six publishable npm workspaces:
   - `djinn-core/` (`@djinn-ai/core`) — zero runtime dependencies.
   - `djinn-llm/` (`@djinn-ai/llm`) — depends on `@djinn-ai/core` + `ajv`.
   - `djinn-decision/` (`@djinn-ai/decision`) — depends only on `@djinn-ai/core`.
   - `djinn-agent/` (`@djinn-ai/agent`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
+  - `djinn-mcp/` (`@djinn-ai/mcp`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
+  - `djinn-rag/` (`@djinn-ai/rag`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
 - **Local examples:** `examples/` is gitignored and used for local manual verification against real LLM/MCP endpoints.
 - **Shell execution:** Each command tool call runs in a fresh shell session (working directory changes do not persist across calls). Use root workspace scripts (`npm run build`, `npm run check`, `npm test`, `npm run pack:check`) or `-w @djinn-ai/<pkg>`.
 - **Workspace cleanliness:** Do not write temporary `.*.log` files or ad-hoc debug scripts into `./`. Keep scratch files in the Antigravity conversation scratch directory.
@@ -20,7 +22,7 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 - Keep each package's public API small and export it explicitly from `src/index.ts`.
 - Keep `@djinn-ai/core` independent of model providers, Express, and storage backends. Express is an optional peer; never import it at runtime from core packages.
 - Use strict TypeScript (`strict: true`, `exactOptionalPropertyTypes: true`, explicit `rootDir: "src"`), compiled ESM/CommonJS JavaScript, and `.d.ts`/`.d.cts` declarations.
-- Djinn is the harness: keep transport, timeouts, per-instance rate limiting, response decoding/schema validation, operational error normalization, redacted diagnostics, and execution bookkeeping inside the library. Keep unexpected programming errors visible through the parent failure/recovery contract; never hide them as ordinary model unavailability or automatically retry external operations.
+- Djinn is the harness: keep transport, timeouts, per-instance rate limiting, response decoding/schema validation, operational error normalization, token usage/latency accounting (`ModelUsage`), redacted diagnostics, and execution bookkeeping inside the library. Keep unexpected programming errors visible through the parent failure/recovery contract; never hide them as ordinary model unavailability or automatically retry external operations.
 
 ### Models, intent extraction, and flow routing
 
@@ -29,22 +31,25 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 - Flows own transitions; the model selects only registered, currently permitted flows (flows with `routable: false` are excluded from idle routing but remain delegatable via `delegate()` and runnable via `execute()`).
 - Operational selection failures stay out of semantic conversation memory. Ambiguity uses `clarification_required`, preserves frames, and rotates the token without running steps.
 - Per-instance rate limiting lives on `LlmModel` and honors provider cooldowns; never automatically retry model requests.
+- `LlmModel` surfaces `ModelUsage` (`inputTokens`, `outputTokens`, `totalTokens`, optional `cachedTokens`, `latencyMs`) on `ModelResponse`, `ActResult`, `AgentResult`, and `EventStream` (`model.usage`).
 
-### Steps, transitions, delegation, substeps, and tooling
+### Steps, transitions, delegation, substeps, tooling, agents, MCP server, and RAG
 
-- Steps implement `onExecute` and `onUndo` (and optional `onResume`, `onClarify`, `onReselect`, `onCancel`). Step/substep `instructions?: string` is optional (prepended to `model.respond()`/`model.act()` when present). `instructions: string` is required on `wait` transitions, `model.respond()`, and `model.act()`.
-- Provide pure transition helpers (`next`, `wait`, `complete`, `delegate`, `restart`) from `@djinn-ai/core` (re-exported by `@djinn-ai/llm` and `@djinn-ai/decision`).
+- Steps implement `onExecute` and optional `onUndo` (plus optional `onResume`, `onClarify`, `onReselect`, `onCancel`). Step/substep `instructions?: string` is optional (prepended to `model.respond()`/`model.act()` when present). `instructions: string` is required on `wait` transitions, `model.respond()`, and `model.act()`.
+- Provide pure transition helpers (`next`, `wait`, `complete`, `fail`, `delegate`, `restart`) and `Step.*` / `Flow.*` helpers from `@djinn-ai/core` (re-exported by `@djinn-ai/llm` and `@djinn-ai/decision`).
 - `delegate({ flow?, step?, next, input? })` completes the calling step, suspends the parent frame at `next` (`delegated: true`, max depth 16), runs the target flow/step, and automatically executes `next` with the child's `result` (skipping `onResume`).
 - `SubStep` runs inside one parent invocation via `context.runSubStep()`; local data only, no transitions, persistence, or compensation.
 - `InteractionDeadline` bounds model work and exposes cooperative `context.signal` (`AbortSignal`) to steps and substeps.
-- Tooling in `@djinn-ai/llm`: `Mcp.provide()` discovers tools once via Streamable HTTP / JSON-RPC `tools/list` into inner `Tool` instances (supporting SSE, `initialize`, `mcp-session-id`, `isError` detail, and `close()`); `LocalTool` runs stdio tools; `.enable()` / `.disable()` return immutable `Mcp` / `LocalTool` instances; `Toolbox` composes `Mcp | LocalTool` and pairs with `model.act()` / `toolbox.call()`.
-- Bounded multi-turn agent loops live in `@djinn-ai/agent` (`Agent`), invoked inside normal steps/substeps or standalone, bounded by `maxTurns` and `signal`, with zero silent retries.
+- Tooling in `@djinn-ai/llm`: `Mcp.provide()` discovers tools once via Streamable HTTP / JSON-RPC `tools/list` into inner `Tool` instances (supporting SSE, `initialize`, `mcp-session-id`, `isError` detail, and `close()`); `CodeTool` runs in-process JS/TS tools and `LocalTool` runs stdio tools (each defining 1 tool, with optional `suspend: true`); `Toolbox` is the sole scope manager (`enable()` allowlist / `disable()` denylist returning immutable `Toolbox` views) composing `Mcp | Tool | LocalTool | CodeTool` and pairing with `model.act()` / `toolbox.call()`.
+- Bounded multi-turn agent loops live in `@djinn-ai/agent` (`Agent` factory returning `StatefulAgent` by default or `StatelessAgent` when `stateless: true`), with built-in `Agent.defaultTools` (`clarify`, `confirm`), suspendable tools, native multi-turn tool history, `AgentStore` persistence, bounded by `maxTurns` and `signal`, with zero silent retries.
+- `@djinn-ai/mcp` (`McpServer`) serves any `Toolbox` over Streamable HTTP / JSON-RPC 2.0 via `middleware()`, `nodeHandler()`, or framework-agnostic `handle()`.
+- `@djinn-ai/rag` (`Rag`) provides chunkers (`TextChunker`, `MarkdownChunker`), embeddings (`OpenAIEmbeddingModel`, `GeminiEmbeddingModel`), vector stores (`MemoryVectorStore`, `JsonVectorStore` with hybrid vector+BM25 RRF), rerankers (`HttpReranker`, `LlmReranker`), grounded generation, and `Rag.asTool()`.
 
 ## Persistence and safety
 
+- **Port & Adapter storage:** `StoreAdapter` (`@djinn-ai/core`) is the schema-agnostic 4-method persistence port (`exclusive`, `load`, `save`, `delete`). Built-in adapters are `FileStoreAdapter` (single-process atomic JSON files) and `MemoryStoreAdapter` (in-memory deep-cloned JSON records). Domain stores wrap any `StoreAdapter`: `FlowStore` (`@djinn-ai/core`, validates `FlowSession`) and `AgentStore` (`@djinn-ai/agent`, validates `AgentSession`).
 - Generate random opaque continuation tokens and persist only SHA-256 hashes. Consume a token durably before executing work; rotate after each accepted interaction.
-- Serialize session operations and use atomic file replacement. `JsonFileStore` supports one Node.js process only.
-- Never automatically retry uncertain or failed external operations. Recovery (`recover()`, `rollback()`) is a trusted application operation.
+- Serialize session operations via `StoreAdapter.exclusive()`. Never automatically retry uncertain or failed external operations. Recovery (`recover()`, `rollback()`) is a trusted application operation.
 - Store JSON-compatible session data only (`State`). Diagnostics always redact secrets and credentials; never add continuation tokens to model requests.
 - Validate persisted schemas and identifiers. Reject unsupported versions explicitly.
 - Preserve user changes and do not publish packages or deploy services without explicit instruction.

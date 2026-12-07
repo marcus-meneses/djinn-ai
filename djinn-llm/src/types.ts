@@ -11,6 +11,7 @@ import {
   type FlowTransition,
   type InteractionProblem,
   type Json,
+  type ModelUsage,
   type ReselectContext as CoreReselectContext,
   type ResumeContext as CoreResumeContext,
   type StateData,
@@ -23,8 +24,8 @@ import type { Toolbox } from './tools/toolbox.js';
 
 export type ResponseSchema<T extends Json> = JSONSchemaType<T>;
 export type ModelResponse<T extends Json = string> =
-  | { ok: true; value: T }
-  | { ok: false; problem: InteractionProblem };
+  | { ok: true; value: T; usage?: ModelUsage }
+  | { ok: false; problem: InteractionProblem; usage?: ModelUsage };
 
 export type ActMessage =
   | { role: 'user'; content: Json }

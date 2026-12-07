@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  CodeTool,
   DjinnError,
   DjinnLlm,
   FlowStore,
@@ -14,7 +15,7 @@ import {
   Toolbox,
   complete,
 } from '@djinn-ai/llm';
-import { Agent, AgentStore, StatefulAgent, StatelessAgent } from '../dist/index.js';
+import { Agent, AgentStore, MemoryStoreAdapter, StatefulAgent, StatelessAgent } from '../dist/index.js';
 
 async function createTools() {
   const mcp = await Mcp.provide({
@@ -752,4 +753,55 @@ test('Agent persists sessions with AgentStore + FileStoreAdapter and resumes via
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('Agent aggregates token usage across turns, emits model.usage, and works with MemoryStoreAdapter + delete()', async () => {
+  const echo = new CodeTool({
+    name: 'echo',
+    description: 'Echo text',
+    inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+    handler: ({ text }) => text,
+  });
+  const toolbox = new Toolbox([echo]);
+  const replies = [
+    {
+      choices: [{ message: { tool_calls: [{ id: 'c1', type: 'function', function: { name: 'echo', arguments: '{"text":"hi"}' } }] } }],
+      usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 10 } },
+    },
+    {
+      choices: [{ message: { content: 'Done: hi' } }],
+      usage: { prompt_tokens: 140, completion_tokens: 15, total_tokens: 155, prompt_tokens_details: { cached_tokens: 25 } },
+    },
+  ];
+  const model = new OpenAIModel({
+    model: 'gpt-usage',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async () => Response.json(replies.shift()),
+  });
+
+  const adapter = new MemoryStoreAdapter();
+  const store = new AgentStore(adapter);
+  const agent = new Agent({ model, toolbox, store, instructions: 'Use echo.' });
+
+  const usageEvents = [];
+  agent.on('model.usage', e => usageEvents.push(e));
+
+  const res = await agent.run({ input: 'say hi' });
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 'completed');
+  assert.equal(res.value.content, 'Done: hi');
+  assert.equal(res.value.usage.inputTokens, 240);
+  assert.equal(res.value.usage.outputTokens, 35);
+  assert.equal(res.value.usage.totalTokens, 275);
+  assert.equal(res.value.usage.cachedTokens, 35);
+  assert.equal(typeof res.value.usage.latencyMs, 'number');
+  assert.equal(usageEvents.length, 2);
+  assert.equal(usageEvents[0].totalTokens, 120);
+  assert.equal(usageEvents[1].totalTokens, 155);
+
+  assert.equal(adapter.size, 1);
+  await store.delete(res.value.sessionId);
+  assert.equal(adapter.size, 0);
+  assert.equal(await store.load(res.value.sessionId), null);
 });

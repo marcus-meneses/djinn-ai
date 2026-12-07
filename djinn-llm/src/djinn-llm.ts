@@ -149,7 +149,3 @@ export class DjinnLlm<StateSchema extends StateSchemaRecord<StateSchema> = State
   }
 }
 
-export const Djinn = DjinnLlm;
-export type Djinn = DjinnLlm;
-export const Sybil = DjinnLlm;
-export type Sybil = DjinnLlm;
