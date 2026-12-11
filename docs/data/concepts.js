@@ -22,7 +22,7 @@ window.DJINN_DOCS.concepts = `
     <pre><code class="lang-ts">import {
   DjinnEngine,
   FlowStore,
-  MemoryStoreAdapter,
+  RamStoreAdapter,
   State,
   Step,
   Flow,
@@ -48,7 +48,7 @@ const adapter: RuntimeAdapter = {
 
 const engine = new DjinnEngine(adapter, {
   flows: [flow],
-  store: new FlowStore(new MemoryStoreAdapter()),
+  store: new FlowStore(new RamStoreAdapter()),
   state: new State({ visits: 0 }),
 });
 
@@ -61,7 +61,7 @@ const result = await engine.interact({ input: 'ping' });</code></pre>
     <a class="cls-link" href="#cls-Step">Step</a>
     <a class="cls-link" href="#cls-State">State</a>
     <a class="cls-link" href="#cls-FlowStore">FlowStore</a>
-    <a class="cls-link" href="#cls-MemoryStoreAdapter">MemoryStoreAdapter</a>
+    <a class="cls-link" href="#cls-RamStoreAdapter">RamStoreAdapter</a>
   </div>
 
   <h3>Structures Used to Instantiate the State Machine</h3>
@@ -207,7 +207,7 @@ const model = new GeminiModel({ model: 'models/gemini-2.5-flash', apiKey: '...' 
 const djinn = new DjinnLlm&lt;MyState&gt;({
   model,                                        // OpenAIModel | GeminiModel | AnthropicModel
   flows: [myFlow],
-  store: new FlowStore(new FileStoreAdapter()), // or RedisStoreAdapter / MemoryStoreAdapter
+  store: new FlowStore(new FileStoreAdapter()), // or RedisStoreAdapter / RamStoreAdapter
   state: new State&lt;MyState&gt;(),
 });</code></pre>
   </div>
@@ -233,7 +233,7 @@ const djinn = new DjinnLlm&lt;MyState&gt;({
   DjinnDecision,
   TypesafeDecisionModel,
   FlowStore,
-  MemoryStoreAdapter,
+  RamStoreAdapter,
   Flow,
   type StepContext,
 } from '@djinn-ai/decision';
@@ -259,7 +259,7 @@ const triageFlow: Flow = {
 const djinn = new DjinnDecision({
   model: new TypesafeDecisionModel({ model: 'decision-latest', apiKey: process.env.DECISION_API_KEY! }),
   flows: [triageFlow],
-  store: new FlowStore(new MemoryStoreAdapter()),
+  store: new FlowStore(new RamStoreAdapter()),
 });
 
 const turn = await djinn.interact({ input: 'Production database is down!' });</code></pre>
@@ -295,7 +295,7 @@ const model = new GeminiDecisionModel({
 const djinn = new DjinnDecision&lt;MyState&gt;({
   model,                                        // TypesafeDecisionModel | GeminiDecisionModel
   flows: [triageFlow],
-  store: new FlowStore(new FileStoreAdapter()), // or RedisStoreAdapter / MemoryStoreAdapter
+  store: new FlowStore(new FileStoreAdapter()), // or RedisStoreAdapter / RamStoreAdapter
   state: new State&lt;MyState&gt;(),
 });</code></pre>
   </div>
@@ -363,7 +363,7 @@ const agent = new Agent({
   toolbox: Toolbox,                                   // CodeTool | LocalTool | Mcp | Tool
   instructions: string,
   stateless?: boolean,                                // default false
-  store?: AgentStore,                                 // wraps FileStoreAdapter | MemoryStoreAdapter | RedisStoreAdapter
+  store?: AgentStore,                                 // wraps FileStoreAdapter | RamStoreAdapter | RedisStoreAdapter
   defaultTools?: Toolbox | false,                     // defaults to Agent.defaultTools (clarify, confirm)
   maxTurns?: number,                                  // default 6
   maxToolResultBytes?: number,                        // default 24576

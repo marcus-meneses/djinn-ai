@@ -5,7 +5,9 @@ import {
   DjinnDecision,
   FlowStore,
   GeminiDecisionModel,
-  MemoryStoreAdapter,
+  MemoryStore,
+  RamStoreAdapter,
+  State,
   TypesafeDecisionModel,
   complete,
 } from '../dist/index.js';
@@ -79,7 +81,7 @@ test('DjinnDecision rejects unpermitted flow IDs from Decision API cleanly via s
       steps: { say: { onExecute: () => complete({ output: 'hi' }) } },
     }],
     model,
-    store: new FlowStore(new MemoryStoreAdapter()),
+    store: new FlowStore(new RamStoreAdapter()),
   });
 
   const res = await runtime.interact({ input: 'do admin stuff' });
@@ -111,7 +113,7 @@ test('DecisionModel enforces per-instance rateLimit and provider 429 cooldowns',
   assert.equal(calls, 1);
 });
 
-test('DjinnDecision emits diagnostics, model.usage events, and supports deleteSession() with MemoryStoreAdapter', async () => {
+test('DjinnDecision emits diagnostics, model.usage events, and supports deleteSession() with RamStoreAdapter', async () => {
   const logs = [];
   const usages = [];
   let step = 0;
@@ -136,7 +138,7 @@ test('DjinnDecision emits diagnostics, model.usage events, and supports deleteSe
     },
   });
 
-  const adapter = new MemoryStoreAdapter();
+  const adapter = new RamStoreAdapter();
   const store = new FlowStore(adapter);
   const runtime = new DjinnDecision({
     flows: [{
@@ -170,4 +172,36 @@ test('DjinnDecision emits diagnostics, model.usage events, and supports deleteSe
   await runtime.deleteSession(res.sessionId);
   assert.equal(adapter.size, 0);
   assert.equal(await store.load(res.sessionId), null);
+});
+
+test('DjinnDecision can bootstrap State from MemoryStore.snapshot()', async () => {
+  const memory = new MemoryStore(new RamStoreAdapter());
+  await memory.set('customer-7', 'tier', 'vip', ['billing']);
+
+  const model = new TypesafeDecisionModel({
+    model: 'decision-latest',
+    fetch: async () => Response.json({
+      answers: {
+        routing: { value: 'select_route', probabilities: { select_route: 0.99 } },
+        is_ambiguous: { probability: 0.01 },
+      },
+    }),
+  });
+
+  const runtime = new DjinnDecision({
+    flows: [{
+      id: 'route',
+      description: 'Route customer',
+      initial: 'check',
+      steps: {
+        check: { onExecute: ({ state }) => complete({ output: `tier:${state.get('tier')}` }) },
+      },
+    }],
+    model,
+    store: new FlowStore(new RamStoreAdapter()),
+    state: new State(await memory.snapshot('customer-7', { tags: ['billing'] })),
+  });
+
+  const res = await runtime.interact({ input: 'help' });
+  assert.equal(res.output, 'tier:vip');
 });

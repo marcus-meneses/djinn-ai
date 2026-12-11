@@ -1,6 +1,6 @@
 {
   "name": "@djinn-ai/store-redis",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Distributed Redis StoreAdapter for @djinn-ai/core FlowStore and @djinn-ai/agent AgentStore",
   "license": "MIT",
   "repository": {
@@ -56,7 +56,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@djinn-ai/core": "^0.1.0"
+    "@djinn-ai/core": "^0.2.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

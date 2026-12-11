@@ -15,7 +15,7 @@ window.DJINN_DOCS.overview = `
   <div class="grid">
     <a class="card" href="#pkg-core" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/core <span class="badge badge-core">0 deps</span></div>
-      <p>Crash-safe <code>DjinnEngine</code> state machine, typed <code>State&lt;Schema&gt;</code>, <code>Flow</code> / <code>Step</code> / <code>SubStep</code>, <code>StoreAdapter</code>, <code>FileStoreAdapter</code>, <code>MemoryStoreAdapter</code>, <code>FlowStore</code>, and <code>EventStream</code>.</p>
+      <p>Crash-safe <code>DjinnEngine</code> state machine, typed <code>State&lt;Schema&gt;</code>, <code>Flow</code> / <code>Step</code> / <code>SubStep</code>, <code>StoreAdapter</code>, <code>FileStoreAdapter</code>, <code>RamStoreAdapter</code>, <code>FlowStore</code>, <code>MemoryStore</code>, and <code>EventStream</code>.</p>
     </a>
     <a class="card" href="#pkg-llm" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/llm <span class="badge badge-llm">core + ajv</span></div>

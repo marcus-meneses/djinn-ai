@@ -3,11 +3,11 @@ import { assertJson, validateId } from '../core/validation.js';
 import { StoreAdapter } from './adapter.js';
 
 /**
- * In-memory implementation of StoreAdapter.
+ * In-RAM implementation of StoreAdapter.
  * Stores serialized JSON snapshots for mutation isolation and enforces per-ID exclusive locking.
  * Ideal for unit tests, ephemeral sessions, and serverless/stateless prototypes.
  */
-export class MemoryStoreAdapter extends StoreAdapter {
+export class RamStoreAdapter extends StoreAdapter {
   readonly #records = new Map<string, string>();
   readonly #locks = new Map<string, Promise<void>>();
 

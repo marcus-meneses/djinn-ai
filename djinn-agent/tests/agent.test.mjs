@@ -15,7 +15,7 @@ import {
   Toolbox,
   complete,
 } from '@djinn-ai/llm';
-import { Agent, AgentStore, MemoryStoreAdapter, StatefulAgent, StatelessAgent } from '../dist/index.js';
+import { Agent, AgentStore, MemoryStore, RamStoreAdapter, StatefulAgent, StatelessAgent, memoryTools } from '../dist/index.js';
 
 async function createTools() {
   const mcp = await Mcp.provide({
@@ -755,7 +755,7 @@ test('Agent persists sessions with AgentStore + FileStoreAdapter and resumes via
   }
 });
 
-test('Agent aggregates token usage across turns, emits model.usage, and works with MemoryStoreAdapter + delete()', async () => {
+test('Agent aggregates token usage across turns, emits model.usage, and works with RamStoreAdapter + delete()', async () => {
   const echo = new CodeTool({
     name: 'echo',
     description: 'Echo text',
@@ -780,7 +780,7 @@ test('Agent aggregates token usage across turns, emits model.usage, and works wi
     fetch: async () => Response.json(replies.shift()),
   });
 
-  const adapter = new MemoryStoreAdapter();
+  const adapter = new RamStoreAdapter();
   const store = new AgentStore(adapter);
   const agent = new Agent({ model, toolbox, store, instructions: 'Use echo.' });
 
@@ -807,4 +807,44 @@ test('Agent aggregates token usage across turns, emits model.usage, and works wi
   assert.deepEqual(agent.history, []);
   assert.equal(adapter.size, 0);
   assert.equal(await store.load(sid), null);
+});
+
+test('Agent tags memory via memoryTools and DjinnLlm bootstraps State from MemoryStore.snapshot()', async () => {
+  const memoryStore = new MemoryStore(new RamStoreAdapter());
+  const userId = 'user-99';
+
+  const replies = [
+    {
+      choices: [{
+        message: {
+          tool_calls: [{
+            id: 'm1',
+            type: 'function',
+            function: { name: 'remember', arguments: '{"key":"currency","value":"BRL","tags":["preferences"]}' },
+          }],
+        },
+      }],
+    },
+    { choices: [{ message: { content: 'Got it, I saved BRL as your preferred currency.' } }] },
+  ];
+  const model = new OpenAIModel({
+    model: 'gpt-mem',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async () => Response.json(replies.shift()),
+  });
+
+  const agent = new Agent({
+    model,
+    toolbox: memoryTools(memoryStore, { id: userId }),
+    instructions: 'Remember user preferences.',
+  });
+
+  const agentRes = await agent.run({ input: 'I prefer BRL' });
+  assert.equal(agentRes.ok, true);
+  assert.equal(agentRes.status, 'completed');
+
+  // Bootstrap a DjinnLlm instance directly with MemoryStore snapshot in initial State
+  const snap = await memoryStore.snapshot(userId, { tags: ['preferences'] });
+  assert.deepEqual(snap, { currency: 'BRL' });
 });

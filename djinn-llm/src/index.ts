@@ -4,14 +4,18 @@ export { Mcp, Tool } from './mcp/mcp.js';
 export { LocalTool } from './tools/local-tool.js';
 export { CodeTool } from './tools/code-tool.js';
 export { Toolbox } from './tools/toolbox.js';
+export { memoryTools } from './tools/memory-tools.js';
+export type { MemoryToolsOptions } from './tools/memory-tools.js';
 export { Step, SubStep, Flow } from './types.js';
 export {
   DjinnEngine,
   DjinnError,
   StoreAdapter,
   FileStoreAdapter,
-  MemoryStoreAdapter,
+  RamStoreAdapter,
   FlowStore,
+  MemoryStore,
+  validateMemoryRecord,
   State,
   Logger,
   ConsoleLogger,
@@ -72,6 +76,9 @@ export type {
   ExecutionRecord,
   Frame,
   FlowSession,
+  MemoryEntry,
+  MemoryRecord,
+  MemoryStoreOptions,
   Interaction,
   ExecutionResult,
   CreateSessionOptions,

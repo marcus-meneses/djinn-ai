@@ -133,22 +133,22 @@ Step.wait(opts: { resume: string; instructions: string; output?: Json; result?: 
     <div class="related-links">
       <span>Implementations:</span>
       <a class="cls-link" href="#cls-FileStoreAdapter">FileStoreAdapter</a>
-      <a class="cls-link" href="#cls-MemoryStoreAdapter">MemoryStoreAdapter</a>
+      <a class="cls-link" href="#cls-RamStoreAdapter">RamStoreAdapter</a>
       <a class="cls-link" href="#cls-RedisStoreAdapter">RedisStoreAdapter</a>
     </div>
   </div>
 
   <div class="class-block" id="cls-FileStoreAdapter">
-    <h3><code>FileStoreAdapter</code> &amp; <code id="cls-MemoryStoreAdapter">MemoryStoreAdapter</code></h3>
-    <p>Built-in adapters: <code>FileStoreAdapter</code> persists atomic JSON files on disk (single-process Node.js), while <code>MemoryStoreAdapter</code> stores isolated JSON snapshots in RAM for tests and ephemeral runs.</p>
+    <h3><code>FileStoreAdapter</code> &amp; <code id="cls-RamStoreAdapter">RamStoreAdapter</code></h3>
+    <p>Built-in adapters: <code>FileStoreAdapter</code> persists atomic JSON files on disk (single-process Node.js), while <code>RamStoreAdapter</code> stores isolated JSON snapshots in RAM for tests and ephemeral runs.</p>
     <div class="code-wrap">
-      <div class="code-header"><span>Stub — FileStoreAdapter &amp; MemoryStoreAdapter</span><button class="copy-btn">Copy</button></div>
+      <div class="code-header"><span>Stub — FileStoreAdapter &amp; RamStoreAdapter</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">class FileStoreAdapter extends StoreAdapter {
   readonly directory: string;
   constructor(directory?: string); // default '.djinn/sessions'
 }
 
-class MemoryStoreAdapter extends StoreAdapter {
+class RamStoreAdapter extends StoreAdapter {
   get size(): number;
   clear(): void;
 }</code></pre>
@@ -168,6 +168,28 @@ class MemoryStoreAdapter extends StoreAdapter {
   save(session: FlowSession): Promise&lt;void&gt;;
   delete(id: string): Promise&lt;void&gt;;
 }</code></pre>
+    </div>
+  </div>
+
+  <div class="class-block" id="cls-MemoryStore">
+    <h3><code>MemoryStore</code></h3>
+    <p>ID-bound, tagged key-value memory store wrapping any <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> (File, RAM, or Redis). Every read and write is scoped to an explicit <code>id</code>, supporting lookup by <code>id</code>, by <code>tag</code>, by <code>key</code>, case-insensitive term search through values, and <code>snapshot()</code> for bootstrapping <code>State</code> in <code>DjinnLlm</code> / <code>DjinnDecision</code>.</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — MemoryStore &amp; memoryTools()</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">class MemoryStore {
+  constructor(adapter?: StoreAdapter, options?: { maxEntries?: number; maxRecordBytes?: number });
+  set(id: string, key: string, value: Json, tags?: readonly string[]): Promise&lt;MemoryEntry&gt;;
+  get(id: string, key: string): Promise&lt;MemoryEntry | null&gt;;
+  getAll(id: string): Promise&lt;MemoryEntry[]&gt;;
+  getByTag(id: string, tag: string): Promise&lt;MemoryEntry[]&gt;;
+  search(id: string, term: string, options?: { tag?: string }): Promise&lt;MemoryEntry[]&gt;;
+  snapshot(id: string, options?: { tags?: readonly string[] }): Promise&lt;Record&lt;string, Json&gt;&gt;;
+  deleteKey(id: string, key: string): Promise&lt;boolean&gt;;
+  clear(id: string): Promise&lt;void&gt;;
+}
+
+// Expose MemoryStore to any Agent via @djinn-ai/llm or @djinn-ai/agent:
+const box = memoryTools(memoryStore, { id: 'user-42' }); // pinned id (or omit id / pass allowedIds)</code></pre>
     </div>
   </div>
 
@@ -408,7 +430,7 @@ const res = await mcpServer.handle(httpRequest); // Fastify / Koa / Hono / custo
 
   <div class="class-block" id="cls-RedisStoreAdapter">
     <h3><code>RedisStoreAdapter</code></h3>
-    <p>Extends <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> and passes the exact same conformance suite as <a href="#cls-FileStoreAdapter"><code>FileStoreAdapter</code></a> and <a href="#cls-MemoryStoreAdapter"><code>MemoryStoreAdapter</code></a>. Accepts either connection parameters (built-in zero-dep RESP2 client) or an injected <code>RedisClientLike</code> (e.g., <code>ioredis</code>).</p>
+    <p>Extends <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> and passes the exact same conformance suite as <a href="#cls-FileStoreAdapter"><code>FileStoreAdapter</code></a> and <a href="#cls-RamStoreAdapter"><code>RamStoreAdapter</code></a>. Accepts either connection parameters (built-in zero-dep RESP2 client) or an injected <code>RedisClientLike</code> (e.g., <code>ioredis</code>).</p>
     <div class="code-wrap">
       <div class="code-header"><span>Stub — RedisStoreAdapter</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">class RedisStoreAdapter extends StoreAdapter {

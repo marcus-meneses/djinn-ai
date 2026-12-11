@@ -1,6 +1,6 @@
 {
   "name": "@djinn-ai/llm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "LLM-powered transactional flow runtime, Streamable HTTP MCP client, and local stdio tooling built on @djinn-ai/core",
   "license": "MIT",
   "repository": {
@@ -56,7 +56,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@djinn-ai/core": "^0.1.0",
+    "@djinn-ai/core": "^0.2.0",
     "ajv": "^8.20.0"
   },
   "peerDependencies": {

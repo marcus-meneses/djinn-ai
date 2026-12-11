@@ -5,6 +5,7 @@ import {
   DjinnEngine,
   DjinnError,
   FlowStore,
+  MemoryStore,
   StoreAdapter,
   complete,
   wait,
@@ -12,7 +13,7 @@ import {
 
 /**
  * Shared StoreAdapter conformance test suite.
- * Every StoreAdapter implementation (MemoryStoreAdapter, FileStoreAdapter, RedisStoreAdapter, ...)
+ * Every StoreAdapter implementation (RamStoreAdapter, FileStoreAdapter, RedisStoreAdapter, ...)
  * is tested against the exact same suite by changing only the connector factory.
  */
 export function runStoreAdapterSuite(name, createConnector) {
@@ -175,5 +176,54 @@ export function runStoreAdapterSuite(name, createConnector) {
     // Lock-safe deleteSession removes persisted FlowSession
     await engine.deleteSession(created.sessionId);
     assert.equal(await store.load(created.sessionId), null);
+  });
+
+  test(`[${name}] MemoryStore ID-bound tagged pairs, value term search, snapshot, and isolation`, async t => {
+    const { adapter, cleanup } = await createConnector();
+    if (cleanup) t.after(cleanup);
+
+    const memory = new MemoryStore(adapter);
+    const userA = 'user-alpha';
+    const userB = 'user-beta';
+
+    await memory.set(userA, 'currency', 'BRL', ['preferences', 'billing', 'preferences']);
+    await memory.set(userA, 'company', { name: 'Acme Corp', country: 'Brazil' }, ['profile']);
+    await memory.set(userA, 'notes', 'Prefers dark roast coffee', ['preferences']);
+    await memory.set(userB, 'currency', 'USD', ['preferences']);
+
+    // 1. By ID -> all memory (isolated from userB)
+    const allA = await memory.getAll(userA);
+    assert.equal(allA.length, 3);
+    assert.equal((await memory.getAll(userB)).length, 1);
+
+    // 2. By key (requires ID)
+    const currA = await memory.get(userA, 'currency');
+    assert.equal(currA.value, 'BRL');
+    assert.deepEqual(currA.tags, ['preferences', 'billing']);
+    assert.equal(await memory.get(userB, 'company'), null);
+
+    // 3. By tag (requires ID)
+    const prefsA = await memory.getByTag(userA, 'preferences');
+    assert.deepEqual(prefsA.map(e => e.key).sort(), ['currency', 'notes']);
+
+    // 4. Term search through values (requires ID, case-insensitive, works on strings & nested JSON)
+    const foundBrazil = await memory.search(userA, 'brazil');
+    assert.deepEqual(foundBrazil.map(e => e.key), ['company']);
+    const foundCoffee = await memory.search(userA, 'ROAST', { tag: 'preferences' });
+    assert.deepEqual(foundCoffee.map(e => e.key), ['notes']);
+    assert.deepEqual(await memory.search(userB, 'brazil'), []);
+
+    // 5. Snapshot projection for State bootstrapping
+    const snap = await memory.snapshot(userA, { tags: ['billing'] });
+    assert.deepEqual(snap, { currency: 'BRL' });
+
+    // 6. deleteKey & clear
+    assert.equal(await memory.deleteKey(userA, 'notes'), true);
+    assert.equal(await memory.deleteKey(userA, 'notes'), false);
+    assert.equal(await memory.get(userA, 'notes'), null);
+
+    await memory.clear(userA);
+    assert.deepEqual(await memory.getAll(userA), []);
+    assert.equal((await memory.get(userB, 'currency')).value, 'USD');
   });
 }

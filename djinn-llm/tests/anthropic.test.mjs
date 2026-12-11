@@ -5,7 +5,7 @@ import {
   CodeTool,
   DjinnLlm,
   FlowStore,
-  MemoryStoreAdapter,
+  RamStoreAdapter,
   Toolbox,
   complete,
 } from '../dist/index.js';
@@ -206,7 +206,7 @@ test('AnthropicModel.act() supports JSON + SSE tool_use, multi-turn tool_result 
       steps: { say: { onExecute: () => complete({ output: 'hi!' }) } },
     }],
     model,
-    store: new FlowStore(new MemoryStoreAdapter()),
+    store: new FlowStore(new RamStoreAdapter()),
   });
   const result = await runtime.interact({ input: 'hello' });
   assert.equal(result.output, 'hi!');

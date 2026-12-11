@@ -185,7 +185,7 @@ export class TriageFlow implements Flow&lt;TriageState&gt; {
     <pre><code class="lang-ts">import {
   DjinnDecision,
   FlowStore,
-  MemoryStoreAdapter,
+  RamStoreAdapter,
   State,
   TypesafeDecisionModel,
 } from '@djinn-ai/decision';
@@ -198,7 +198,7 @@ const djinn = new DjinnDecision&lt;TriageState&gt;({
     rateLimit: { requestsPerMinute: 60 },
   }),
   flows: [new TriageFlow()],
-  store: new FlowStore(new MemoryStoreAdapter()),
+  store: new FlowStore(new RamStoreAdapter()),
   state: new State&lt;TriageState&gt;({ severity: null, escalated: false }),
 });
 

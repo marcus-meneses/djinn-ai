@@ -6,7 +6,7 @@ import { RedisStoreAdapter } from '../dist/index.js';
 import { runStoreAdapterSuite } from '../../djinn-core/tests/store-contract.mjs';
 import { startMockRedisServer } from './mock-redis-server.mjs';
 
-// 1. Run the exact same StoreAdapter conformance suite as MemoryStoreAdapter & FileStoreAdapter
+// 1. Run the exact same StoreAdapter conformance suite as RamStoreAdapter & FileStoreAdapter
 runStoreAdapterSuite('RedisStoreAdapter', async () => {
   const server = await startMockRedisServer({ password: 'test-redis-password' });
   const adapter = new RedisStoreAdapter({

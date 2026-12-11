@@ -9,7 +9,7 @@ Zero-dependency, crash-safe conversational flow state-machine engine for Node.js
 - **Transition helpers** — `Step.next({ step?, ... })` (omitting `step` advances sequentially through `flow.steps`), `Step.wait({ resume, instructions?, sensitive?, ... })` (`sensitive: true` bypasses routing and redacts input from persisted snapshots and conversation memory), `Flow.complete()`, `Flow.fail()` (clean business failure with automatic reverse `onUndo`), `Flow.delegate()`, and `Flow.restart()`.
 - **Interruptions & hooks** — `interrupts: { target: 'suspend' | 'compensate' }`, `onResume`, `onClarify`, `onReselect`, `onCancel`.
 - **Event streaming** — `EventStream`, `.on(event, handler)` (with unsubscribe), `context.emit(event)`, and per-call `onEvent` isolated via `AsyncLocalStorage` without altering execution or persistence.
-- **Safe state & deadlines** — JSON-only typed `State<Schema>`, hashed rotating continuation tokens, schema-agnostic 4-method `StoreAdapter` (`exclusive`, `load`, `save`, `delete`), `FileStoreAdapter`, `MemoryStoreAdapter`, `FlowStore` / `FlowSession`, `deleteSession()`, `ModelUsage` / `model.usage` events, `InteractionDeadline` (`context.signal`), redacted `Diagnostics`/`Logger`, and optional Express middleware (`createMiddleware`).
+- **Safe state & deadlines** — JSON-only typed `State<Schema>`, hashed rotating continuation tokens, schema-agnostic 4-method `StoreAdapter` (`exclusive`, `load`, `save`, `delete`), `FileStoreAdapter`, `RamStoreAdapter`, `FlowStore` / `FlowSession`, `MemoryStore`, `deleteSession()`, `ModelUsage` / `model.usage` events, `InteractionDeadline` (`context.signal`), redacted `Diagnostics`/`Logger`, and optional Express middleware (`createMiddleware`).
 
 ## Commands
 

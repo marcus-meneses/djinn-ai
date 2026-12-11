@@ -5,7 +5,7 @@ import {
   DjinnLlm,
   FlowStore,
   GeminiModel,
-  MemoryStoreAdapter,
+  RamStoreAdapter,
   OpenAIModel,
   Toolbox,
   complete,
@@ -177,7 +177,7 @@ test('DjinnLlm emits model.usage for intent, select, and step respond() via runt
   const runtime = new DjinnLlm({
     flows: [flow],
     model,
-    store: new FlowStore(new MemoryStoreAdapter()),
+    store: new FlowStore(new RamStoreAdapter()),
   });
 
   const usages = [];

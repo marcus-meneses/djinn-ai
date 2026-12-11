@@ -1,6 +1,6 @@
 {
   "name": "@djinn-ai/decision",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-extra-dependency Decision-API flow runtime built on @djinn-ai/core",
   "license": "MIT",
   "repository": {
@@ -55,7 +55,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@djinn-ai/core": "^0.1.0"
+    "@djinn-ai/core": "^0.2.0"
   },
   "peerDependencies": {
     "express": "^4.18.0 || ^5.0.0"
