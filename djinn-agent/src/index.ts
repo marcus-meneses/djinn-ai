@@ -9,6 +9,7 @@ export type {
   AgentHistoryEntry,
   AgentOptions,
   StatefulAgentOptions,
+  AgentTurnEndContext,
   AgentRunOptions,
   StatelessAgentRunOptions,
   AgentTraceStep,

@@ -14,7 +14,8 @@ Bounded multi-turn tool-calling agent runner built on `@djinn-ai/core` and `@dji
 - **Optional durable session store (`store` + `sessionId`):**
   - Pass `store: new AgentStore(new FileStoreAdapter('./.djinn-agent'))` (or `RamStoreAdapter` / `RedisStoreAdapter` / any `StoreAdapter`) to persist conversation & tool history automatically under per-session exclusive locks, with lock-safe `agent.deleteSession()`, `MemoryStore` + `memoryTools()` for tagged cross-session memory, and aggregated `ModelUsage` telemetry (`result.value.usage` & `agent.on('model.usage', ...)`).
   - `agent.run({ input, sessionId? })` auto-generates a `sessionId` when omitted and returns it on every result so multi-user Express/HTTP servers can resume sessions across requests without manual history plumbing.
-- **Live streaming via `.on()`:** Register `agent.on('agent.tool.start', ...)`, `agent.on('agent.tool.end', ...)`, and `agent.on('text.delta', ...)` once, then call `await agent.run({ input })` normally. Real SSE token streaming is used only when a `'text.delta'` or `'*'` listener is attached.
+- **Live streaming via `.on()`:** Register `agent.on('agent.tool.start', ...)`, `agent.on('agent.tool.end', ...)`, `agent.on('agent.context.compacted', ...)`, and `agent.on('text.delta', ...)` once, then call `await agent.run({ input })` normally. Real SSE token streaming is used only when a `'text.delta'` or `'*'` listener is attached.
+- **Explicit context compaction (opt-in, zero magic):** Call `agent.compact(nextHistory)` on either `StatefulAgent` or `StatelessAgent` (including from inside a custom `CodeTool` handler while inspecting `agent.history` — scoped per request via `AsyncLocalStorage` so concurrent runs stay isolated), or pass `onTurnEnd: ({ history, turn, compact }) => ...` to `run()`. Mid-turn calls are staged and applied at the turn boundary after all `tool_result` entries are appended, validated against empty/orphaned tool results, persisted to `AgentStore`, and announced via `agent.context.compacted`.
 
 ## Usage
 
@@ -63,6 +64,56 @@ async onExecute(context) {
   }
   return Flow.complete({ output: outcome.value.content, result: { turns: outcome.value.turns } });
 }
+```
+
+### Explicit Context Compaction
+
+Compaction is 100% caller-controlled via a standard `CodeTool` + `Toolbox`:
+
+```ts
+import { CodeTool, Toolbox } from '@djinn-ai/llm';
+import { Agent, type StatefulAgent } from '@djinn-ai/agent';
+
+let agent!: StatefulAgent;
+
+const compactTool = new CodeTool({
+  name: 'compact_context',
+  description: 'Replace prior conversation history with a concise summary.',
+  inputSchema: {
+    type: 'object',
+    properties: { summary: { type: 'string' } },
+    required: ['summary'],
+    additionalProperties: false,
+  },
+  handler: ({ summary }) => {
+    const currentCount = agent.history.length;
+    agent.compact([{ role: 'user', content: `Context summary: ${summary}` }]);
+    return { compacted: true, previousEntries: currentCount };
+  },
+});
+
+const baseToolbox = new Toolbox([myDomainTool, compactTool]);
+
+// Opt in: pass baseToolbox; opt out with zero overhead via toolbox.disable():
+const toolbox = enableCompaction ? baseToolbox : baseToolbox.disable(['compact_context']);
+
+agent = new Agent({ model, toolbox, instructions: '...' });
+agent.on('agent.context.compacted', ev => {
+  console.log(`Turn ${ev.turn}: ${ev.previousEntries} -> ${ev.compactedEntries} entries`);
+});
+```
+
+For `StatelessAgent`, use the per-request `onTurnEnd` callback in `run({ input, onTurnEnd })`:
+
+```ts
+await statelessAgent.run({
+  input,
+  onTurnEnd: ({ history, compact }) => {
+    if (history.length > 20) {
+      compact([{ role: 'user', content: 'Compacted summary...' }, history.at(-1)!]);
+    }
+  },
+});
 ```
 
 ## Commands

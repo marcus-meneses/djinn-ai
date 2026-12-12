@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import {
   assertJson,
@@ -94,6 +95,15 @@ export interface StatefulAgentOptions extends AgentOptions {
   sessionId?: string;
 }
 
+export interface AgentTurnEndContext {
+  /** Defensive read-only snapshot of the conversation history at the end of the turn (after tool results are appended). */
+  readonly history: readonly AgentHistoryEntry[];
+  /** 1-based turn number that just completed. */
+  readonly turn: number;
+  /** Replaces the conversation history for subsequent turns (and persistence) after structural validation. */
+  compact(nextHistory: readonly AgentHistoryEntry[]): void;
+}
+
 export interface AgentRunOptions {
   input: Json;
   /** Optional UUID session identifier when a `store` is configured. Auto-generated if omitted. */
@@ -104,6 +114,8 @@ export interface AgentRunOptions {
   maxTurns?: number;
   /** Optional out-of-band event listener (e.g., context.emit inside a Step or SubStep). */
   onEvent?: StreamHandler;
+  /** Optional turn-boundary hook invoked after each turn's tool_result / assistant entry is appended. */
+  onTurnEnd?: (ctx: AgentTurnEndContext) => void | Promise<void>;
 }
 
 export interface StatelessAgentRunOptions extends AgentRunOptions {
@@ -183,12 +195,128 @@ function validateMaxToolResultBytes(value: unknown): number {
   return value;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 function validateHistory(value: unknown): AgentHistoryEntry[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
     throw new DjinnError('INVALID_AGENT', 'Agent history must be an array of history entries', 400);
   }
   assertJson(value);
+  return structuredClone(value) as AgentHistoryEntry[];
+}
+
+function validateCompactedHistory(value: unknown): AgentHistoryEntry[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new DjinnError(
+      'INVALID_COMPACTION',
+      'Compacted history must be a non-empty array of AgentHistoryEntry items',
+      400,
+    );
+  }
+  try {
+    assertJson(value);
+  } catch {
+    throw new DjinnError('INVALID_COMPACTION', 'Compacted history must contain valid JSON values only', 400);
+  }
+
+  let hasPrecedingUser = false;
+  const seenCallIds = new Set<string>();
+
+  for (let i = 0; i < value.length; i++) {
+    const raw: unknown = value[i];
+    if (!isPlainObject(raw) || typeof raw.role !== 'string') {
+      throw new DjinnError('INVALID_COMPACTION', `Invalid AgentHistoryEntry at index ${i}`, 400);
+    }
+
+    if (raw.role === 'user') {
+      if (!('content' in raw) || raw.content === undefined) {
+        throw new DjinnError('INVALID_COMPACTION', `User history entry at index ${i} must include content`, 400);
+      }
+      hasPrecedingUser = true;
+      continue;
+    }
+
+    if (raw.role === 'assistant') {
+      if (typeof raw.content !== 'string') {
+        throw new DjinnError('INVALID_COMPACTION', `Assistant history entry at index ${i} must include string content`, 400);
+      }
+      continue;
+    }
+
+    if (raw.role === 'suspend') {
+      if (typeof raw.tool !== 'string' || !raw.tool.trim() || !isPlainObject(raw.args)) {
+        throw new DjinnError(
+          'INVALID_COMPACTION',
+          `Suspend history entry at index ${i} must include tool name and args object`,
+          400,
+        );
+      }
+      continue;
+    }
+
+    if (raw.role === 'tool') {
+      if (!hasPrecedingUser) {
+        throw new DjinnError(
+          'INVALID_COMPACTION',
+          `Orphaned tool_result at index ${i}: tool entries must follow a user turn`,
+          400,
+        );
+      }
+      if (typeof raw.tool !== 'string' || !raw.tool.trim() || !isPlainObject(raw.args)) {
+        throw new DjinnError(
+          'INVALID_COMPACTION',
+          `Orphaned tool_result at index ${i}: tool entries must include matching tool name and args`,
+          400,
+        );
+      }
+      if (typeof raw.ok !== 'boolean') {
+        throw new DjinnError('INVALID_COMPACTION', `Tool history entry at index ${i} must include boolean ok`, 400);
+      }
+      if (raw.ok) {
+        if (!('result' in raw) || raw.result === undefined) {
+          throw new DjinnError('INVALID_COMPACTION', `Successful tool entry at index ${i} must include result`, 400);
+        }
+      } else {
+        if (
+          !isPlainObject(raw.error) ||
+          typeof raw.error.code !== 'string' ||
+          !raw.error.code.trim() ||
+          typeof raw.error.message !== 'string'
+        ) {
+          throw new DjinnError(
+            'INVALID_COMPACTION',
+            `Failed tool entry at index ${i} must include error { code, message }`,
+            400,
+          );
+        }
+      }
+      if (raw.callId !== undefined) {
+        if (typeof raw.callId !== 'string' || !raw.callId.trim()) {
+          throw new DjinnError('INVALID_COMPACTION', `Tool entry at index ${i} has an invalid callId`, 400);
+        }
+        if (seenCallIds.has(raw.callId)) {
+          throw new DjinnError('INVALID_COMPACTION', `Duplicate tool callId "${raw.callId}" at index ${i}`, 400);
+        }
+        seenCallIds.add(raw.callId);
+      }
+      if (raw.thoughtSignature !== undefined && typeof raw.thoughtSignature !== 'string') {
+        throw new DjinnError('INVALID_COMPACTION', `Tool entry at index ${i} has an invalid thoughtSignature`, 400);
+      }
+      continue;
+    }
+
+    throw new DjinnError(
+      'INVALID_COMPACTION',
+      `Invalid or orphaned history entry role "${raw.role}" at index ${i}`,
+      400,
+    );
+  }
+
   return structuredClone(value) as AgentHistoryEntry[];
 }
 
@@ -242,14 +370,14 @@ function buildTurnInstructions(baseInstructions: string, hasClarify: boolean): s
 }
 
 function buildActMessages(
-  input: Json,
-  priorHistory: readonly AgentHistoryEntry[],
-  trace: readonly AgentTraceStep[],
-  maxToolResultBytes: number,
+  workingHistory: readonly AgentHistoryEntry[],
+  forceMessages: boolean,
 ): ActMessage[] | undefined {
-  if (priorHistory.length === 0 && trace.length === 0) return undefined;
+  if (!forceMessages && workingHistory.length === 1 && workingHistory[0]?.role === 'user') {
+    return undefined;
+  }
   const messages: ActMessage[] = [];
-  for (const entry of priorHistory) {
+  for (const entry of workingHistory) {
     if (entry.role === 'user') {
       messages.push({ role: 'user', content: entry.content });
     } else if (entry.role === 'assistant') {
@@ -267,20 +395,12 @@ function buildActMessages(
       });
     }
   }
-  messages.push({ role: 'user', content: input });
-  for (const step of trace) {
-    messages.push({
-      role: 'tool',
-      tool: step.tool,
-      args: step.args,
-      result: step.result.ok
-        ? { ok: true, result: boundToolResult(step.result.value, maxToolResultBytes) }
-        : { ok: false, error: { code: step.result.problem.code, message: step.result.problem.message } },
-      ...(step.callId ? { callId: step.callId } : {}),
-      ...(step.thoughtSignature ? { thoughtSignature: step.thoughtSignature } : {}),
-    });
-  }
   return messages;
+}
+
+interface ActiveRunScope {
+  getHistory: () => AgentHistoryEntry[];
+  stageCompaction: (validated: AgentHistoryEntry[]) => void;
 }
 
 /**
@@ -295,6 +415,7 @@ export class StatelessAgent {
   private readonly maxTurns: number;
   private readonly maxToolResultBytes: number;
   private readonly stream: EventStream;
+  private readonly runScope = new AsyncLocalStorage<ActiveRunScope>();
 
   constructor(options: AgentOptions) {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
@@ -337,6 +458,33 @@ export class StatelessAgent {
     return this.stream.on(type as '*', handler as StreamHandler);
   }
 
+  /**
+   * Defensive copy of the current request's in-flight conversation history when read inside an active `run()`
+   * (e.g., from a custom `CodeTool` handler). Returns `[]` outside an active `run()`.
+   */
+  get history(): AgentHistoryEntry[] {
+    const active = this.runScope.getStore();
+    return active ? structuredClone(active.getHistory()) : [];
+  }
+
+  /**
+   * Stages a caller-supplied compacted history for the currently executing `run()` request
+   * (scoped via `AsyncLocalStorage`, so concurrent requests on a shared `StatelessAgent` stay isolated).
+   * Applied at the end of the current turn after all `tool_result` entries are appended.
+   */
+  compact(nextHistory: readonly AgentHistoryEntry[]): void {
+    const validated = validateCompactedHistory(nextHistory);
+    const active = this.runScope.getStore();
+    if (!active) {
+      throw new DjinnError(
+        'AGENT_NOT_RUNNING',
+        'Cannot call compact() on a StatelessAgent outside an active run()',
+        409,
+      );
+    }
+    active.stageCompaction(validated);
+  }
+
   /** Deletes a persisted agent session under its exclusive store lock. Requires a configured `store`. */
   async deleteSession(sessionId: string): Promise<void> {
     if (!this.store) {
@@ -352,6 +500,9 @@ export class StatelessAgent {
   async run(options: StatelessAgentRunOptions): Promise<AgentResult> {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
       throw new DjinnError('INVALID_AGENT_RUN', 'Agent run options must be an object', 400);
+    }
+    if (options.onTurnEnd !== undefined && typeof options.onTurnEnd !== 'function') {
+      throw new DjinnError('INVALID_AGENT_RUN', 'Agent onTurnEnd must be a function', 400);
     }
     assertJson(options.input);
     const limit = validateMaxTurns(options.maxTurns, this.maxTurns);
@@ -369,7 +520,15 @@ export class StatelessAgent {
       return store.exclusive(sessionId, async () => {
         const existing = await store.load(sessionId);
         const priorHistory = existing ? validateHistory(existing.history) : [];
-        const result = await this.executeLoop(options.input, priorHistory, limit, options.signal, options.onEvent, sessionId);
+        const result = await this.executeLoop(
+          options.input,
+          priorHistory,
+          limit,
+          options.signal,
+          options.onEvent,
+          options.onTurnEnd,
+          sessionId,
+        );
         const nextHistory = result.ok ? result.value.history : result.history;
         await store.save({
           version: 1,
@@ -385,7 +544,14 @@ export class StatelessAgent {
       throw new DjinnError('INVALID_AGENT_RUN', 'sessionId requires a configured Agent store', 400);
     }
     const priorHistory = validateHistory(options.history);
-    return this.executeLoop(options.input, priorHistory, limit, options.signal, options.onEvent);
+    return this.executeLoop(
+      options.input,
+      priorHistory,
+      limit,
+      options.signal,
+      options.onEvent,
+      options.onTurnEnd,
+    );
   }
 
   private async executeLoop(
@@ -394,6 +560,7 @@ export class StatelessAgent {
     limit: number,
     signal: AbortSignal | undefined,
     onEvent: StreamHandler | undefined,
+    onTurnEnd: ((ctx: AgentTurnEndContext) => void | Promise<void>) | undefined,
     sessionId?: string,
   ): Promise<AgentResult> {
     const baseInput = structuredClone(rawInput);
@@ -402,14 +569,43 @@ export class StatelessAgent {
     let totalUsage: ModelUsage | undefined;
     const modelName = this.model instanceof LlmModel ? this.model.model : 'unknown';
 
-    const buildNextHistory = (terminal?: AgentHistoryEntry): AgentHistoryEntry[] => [
-      ...structuredClone(priorHistory),
-      { role: 'user', content: structuredClone(baseInput) },
-      ...trace.map(step => formatTraceEntry(step, this.maxToolResultBytes)),
-      ...(terminal ? [terminal] : []),
-    ];
+    let workingHistory: AgentHistoryEntry[] = structuredClone(priorHistory);
+    let userInputAppended = false;
+    let compacted = false;
+    let stagedFromTool: AgentHistoryEntry[] | null = null;
 
-    return this.stream.run(onEvent, async () => {
+    const scope: ActiveRunScope = {
+      getHistory: () => workingHistory,
+      stageCompaction: next => {
+        stagedFromTool = next;
+      },
+    };
+
+    const applyTurnEndCallback = async (turn: number): Promise<void> => {
+      if (!onTurnEnd) return;
+      let turnEndStaged: AgentHistoryEntry[] | null = null;
+      await onTurnEnd({
+        history: structuredClone(workingHistory),
+        turn,
+        compact(nextHistory: readonly AgentHistoryEntry[]) {
+          turnEndStaged = validateCompactedHistory(nextHistory);
+        },
+      });
+      if (turnEndStaged !== null) {
+        const previousEntries = workingHistory.length;
+        workingHistory = turnEndStaged;
+        compacted = true;
+        this.stream.emit({
+          type: 'agent.context.compacted',
+          ...(sessionId ? { sessionId } : {}),
+          turn,
+          previousEntries,
+          compactedEntries: workingHistory.length,
+        });
+      }
+    };
+
+    return this.runScope.run(scope, () => this.stream.run(onEvent, async () => {
       for (let turn = 1; turn <= limit; turn++) {
         if (signal?.aborted) {
           return {
@@ -417,14 +613,19 @@ export class StatelessAgent {
             problem: { code: 'AGENT_ABORTED', message: 'The agent run was aborted.', statusCode: 499, retryable: false },
             turns: turn - 1,
             trace: structuredClone(trace),
-            history: turn === 1 ? structuredClone(priorHistory) : buildNextHistory(),
+            history: structuredClone(workingHistory),
             ...sidField,
             ...(totalUsage ? { usage: totalUsage } : {}),
           };
         }
 
+        if (!userInputAppended) {
+          workingHistory.push({ role: 'user', content: structuredClone(baseInput) });
+          userInputAppended = true;
+        }
+
         this.stream.emit({ type: 'agent.turn.start', turn });
-        const actMessages = buildActMessages(baseInput, priorHistory, trace, this.maxToolResultBytes);
+        const actMessages = buildActMessages(workingHistory, compacted);
         const turnInstructions = buildTurnInstructions(this.instructions, this.toolbox.has('clarify'));
         const streamText = this.stream.hasTextListener;
         let streamedThisTurn = false;
@@ -455,7 +656,7 @@ export class StatelessAgent {
             problem: action.problem,
             turns: turn,
             trace: structuredClone(trace),
-            history: buildNextHistory(),
+            history: structuredClone(workingHistory),
             ...sidField,
             ...(totalUsage ? { usage: totalUsage } : {}),
           };
@@ -465,8 +666,9 @@ export class StatelessAgent {
           if (streamText && !streamedThisTurn) {
             this.stream.emit({ type: 'text.delta', text: action.value.content });
           }
+          workingHistory.push({ role: 'assistant', content: action.value.content });
           this.stream.emit({ type: 'agent.turn.end', turn });
-          const nextHistory = buildNextHistory({ role: 'assistant', content: action.value.content });
+          await applyTurnEndCallback(turn);
           return {
             ok: true,
             status: 'completed',
@@ -474,7 +676,7 @@ export class StatelessAgent {
               content: action.value.content,
               turns: turn,
               trace: structuredClone(trace),
-              history: nextHistory,
+              history: structuredClone(workingHistory),
               ...sidField,
               ...(totalUsage ? { usage: totalUsage } : {}),
             },
@@ -484,9 +686,10 @@ export class StatelessAgent {
         const { name, args, callId, thoughtSignature } = action.value;
         const targetTool = this.toolbox.get(name);
         if ('suspend' in targetTool && targetTool.suspend === true) {
-          this.stream.emit({ type: 'agent.turn.end', turn });
           const clonedArgs = structuredClone(args);
-          const nextHistory = buildNextHistory({ role: 'suspend', tool: name, args: clonedArgs });
+          workingHistory.push({ role: 'suspend', tool: name, args: clonedArgs });
+          this.stream.emit({ type: 'agent.turn.end', turn });
+          await applyTurnEndCallback(turn);
           return {
             ok: true,
             status: 'suspended',
@@ -495,7 +698,7 @@ export class StatelessAgent {
               args: clonedArgs,
               turns: turn,
               trace: structuredClone(trace),
-              history: nextHistory,
+              history: structuredClone(workingHistory),
               ...sidField,
               ...(totalUsage ? { usage: totalUsage } : {}),
             },
@@ -506,15 +709,36 @@ export class StatelessAgent {
         const toolStarted = Date.now();
         const callResult = await this.toolbox.call(name, args, signal ? { signal } : {});
         this.stream.emit({ type: 'agent.tool.end', turn, tool: name, ok: callResult.ok, durationMs: Date.now() - toolStarted });
-        this.stream.emit({ type: 'agent.turn.end', turn });
-        trace.push({
+
+        const step: AgentTraceStep = {
           turn,
           tool: name,
           args: structuredClone(args),
           result: structuredClone(callResult),
           ...(callId ? { callId } : {}),
           ...(thoughtSignature ? { thoughtSignature } : {}),
-        });
+        };
+        trace.push(step);
+        const turnToolEntry = formatTraceEntry(step, this.maxToolResultBytes);
+        workingHistory.push(turnToolEntry);
+
+        if (stagedFromTool !== null) {
+          const staged = stagedFromTool;
+          stagedFromTool = null;
+          const previousEntries = workingHistory.length;
+          workingHistory = [...staged, turnToolEntry];
+          compacted = true;
+          this.stream.emit({
+            type: 'agent.context.compacted',
+            ...(sessionId ? { sessionId } : {}),
+            turn,
+            previousEntries,
+            compactedEntries: workingHistory.length,
+          });
+        }
+
+        this.stream.emit({ type: 'agent.turn.end', turn });
+        await applyTurnEndCallback(turn);
 
         if (signal?.aborted) {
           return {
@@ -522,7 +746,7 @@ export class StatelessAgent {
             problem: { code: 'AGENT_ABORTED', message: 'The agent run was aborted.', statusCode: 499, retryable: false },
             turns: turn,
             trace: structuredClone(trace),
-            history: buildNextHistory(),
+            history: structuredClone(workingHistory),
             ...sidField,
             ...(totalUsage ? { usage: totalUsage } : {}),
           };
@@ -539,11 +763,11 @@ export class StatelessAgent {
         },
         turns: limit,
         trace: structuredClone(trace),
-        history: buildNextHistory(),
+        history: structuredClone(workingHistory),
         ...sidField,
         ...(totalUsage ? { usage: totalUsage } : {}),
       };
-    });
+    }));
   }
 }
 
@@ -580,9 +804,29 @@ export class StatefulAgent {
     return this._sessionId;
   }
 
-  /** Serializable JSON copy of the conversation and tool history retained by this agent. */
+  /**
+   * Serializable JSON defensive copy of the conversation and tool history retained by this agent.
+   * During an active `run()`, returns a defensive copy of the in-flight history so custom tools can inspect it.
+   */
   get history(): AgentHistoryEntry[] {
-    return structuredClone(this._history);
+    return this.running ? this.runner.history : structuredClone(this._history);
+  }
+
+  /**
+   * Replaces the conversation history with a caller-supplied compacted history.
+   *
+   * When called during an active `run()` (e.g., from a custom `CodeTool` handler), the replacement
+   * is validated immediately, staged, and applied at the end of the current turn after all
+   * `tool_result` entries have been appended — preserving the current turn's tool result for the
+   * next `model.act()` iteration (or `AgentStore` persistence).
+   */
+  compact(nextHistory: readonly AgentHistoryEntry[]): void {
+    const validated = validateCompactedHistory(nextHistory);
+    if (this.running) {
+      this.runner.compact(validated);
+      return;
+    }
+    this._history = validated;
   }
 
   /** Clears all retained conversation history (and detaches any active store sessionId) on this agent instance. */

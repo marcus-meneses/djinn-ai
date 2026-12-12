@@ -848,3 +848,450 @@ test('Agent tags memory via memoryTools and DjinnLlm bootstraps State from Memor
   const snap = await memoryStore.snapshot(userId, { tags: ['preferences'] });
   assert.deepEqual(snap, { currency: 'BRL' });
 });
+
+test('StatefulAgent defers agent.compact() called from a CodeTool until turn end, preserves tool_result, persists to AgentStore, and emits agent.context.compacted', async () => {
+  const { CodeTool } = await import('@djinn-ai/llm');
+  const adapter = new RamStoreAdapter();
+  const store = new AgentStore(adapter);
+
+  const seenMessages = [];
+  const replies = [
+    // Turn 1: call fetch_data
+    {
+      choices: [{
+        message: {
+          tool_calls: [{
+            id: 'call_fetch_1',
+            type: 'function',
+            function: { name: 'fetch_data', arguments: '{"topic":"pricing"}' },
+          }],
+        },
+      }],
+    },
+    // Turn 2: call compact_context (which invokes agent.compact(...) mid-turn)
+    {
+      choices: [{
+        message: {
+          tool_calls: [{
+            id: 'call_compact_2',
+            type: 'function',
+            function: { name: 'compact_context', arguments: '{"summary":"Pricing is $10/mo"}' },
+          }],
+        },
+      }],
+    },
+    // Turn 3: final answer after compaction
+    { choices: [{ message: { content: 'Pricing is $10/mo.' } }] },
+  ];
+
+  const model = new OpenAIModel({
+    model: 'gpt-compact',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async (_url, init) => {
+      seenMessages.push(JSON.parse(init.body).messages);
+      return Response.json(replies.shift());
+    },
+  });
+
+  let agent;
+  let inspectedDuringTool = null;
+
+  const fetchTool = new CodeTool({
+    name: 'fetch_data',
+    description: 'Fetch raw data for a topic.',
+    inputSchema: { type: 'object', properties: { topic: { type: 'string' } }, required: ['topic'] },
+    handler: ({ topic }) => ({ topic, raw: 'Very long payload: pricing is $10/mo' }),
+  });
+
+  const compactTool = new CodeTool({
+    name: 'compact_context',
+    description: 'Compact prior conversation history into a concise summary.',
+    inputSchema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
+    handler: ({ summary }) => {
+      // Inspect in-flight history during run() — must be a defensive copy
+      const live = agent.history;
+      inspectedDuringTool = structuredClone(live);
+      live.push({ role: 'user', content: 'mutated copy should not leak' });
+
+      agent.compact([{ role: 'user', content: `Summary: ${summary}` }]);
+      return { compacted: true };
+    },
+  });
+
+  agent = new Agent({
+    model,
+    toolbox: new Toolbox([fetchTool, compactTool]),
+    defaultTools: Agent.defaultTools.disable(['clarify', 'confirm']),
+    instructions: 'Fetch data, compact context when verbose, then answer.',
+    store,
+  });
+
+  const compactedEvents = [];
+  agent.on('agent.context.compacted', ev => compactedEvents.push(ev));
+
+  const res = await agent.run({ input: 'What is the pricing?' });
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 'completed');
+  assert.equal(res.value.content, 'Pricing is $10/mo.');
+
+  // During turn 2's tool handler, agent.history contained turn 1's user + fetch_data tool entry
+  assert.equal(inspectedDuringTool.length, 2);
+  assert.equal(inspectedDuringTool[0].role, 'user');
+  assert.equal(inspectedDuringTool[1].role, 'tool');
+  assert.equal(inspectedDuringTool[1].tool, 'fetch_data');
+
+  // Turn 3's model.act() must receive the compacted summary + turn 2's preserved tool_call/tool_result
+  const turn3Messages = seenMessages[2].slice(1); // skip system message
+  assert.equal(turn3Messages[0].role, 'user');
+  assert.equal(turn3Messages[0].content, 'Summary: Pricing is $10/mo');
+  assert.equal(turn3Messages[1].role, 'assistant');
+  assert.equal(turn3Messages[1].tool_calls[0].function.name, 'compact_context');
+  assert.equal(turn3Messages[2].role, 'tool');
+  assert.equal(turn3Messages[2].tool_call_id, turn3Messages[1].tool_calls[0].id);
+  assert.deepEqual(JSON.parse(turn3Messages[2].content), { ok: true, result: { compacted: true } });
+
+  // EventStream emitted agent.context.compacted with sessionId and counts
+  assert.equal(compactedEvents.length, 1);
+  assert.deepEqual(compactedEvents[0], {
+    type: 'agent.context.compacted',
+    sessionId: res.value.sessionId,
+    turn: 2,
+    previousEntries: 3, // user + fetch_data + compact_context
+    compactedEntries: 2, // summary user + preserved compact_context tool entry
+  });
+
+  // Persisted session in AgentStore reflects the compacted history + final assistant answer
+  const saved = await store.load(res.value.sessionId);
+  assert.ok(saved);
+  assert.equal(saved.history.length, 3);
+  assert.deepEqual(saved.history[0], { role: 'user', content: 'Summary: Pricing is $10/mo' });
+  assert.equal(saved.history[1].role, 'tool');
+  assert.equal(saved.history[1].tool, 'compact_context');
+  assert.deepEqual(saved.history[2], { role: 'assistant', content: 'Pricing is $10/mo.' });
+});
+
+test('StatefulAgent.compact() rejects empty history and orphaned tool_result entries without corrupting state', async () => {
+  const { CodeTool } = await import('@djinn-ai/llm');
+  const dummyTool = new CodeTool({
+    name: 'ping',
+    description: 'Ping',
+    inputSchema: { type: 'object', properties: {} },
+    handler: () => ({ ok: true }),
+  });
+
+  const model = new OpenAIModel({
+    model: 'gpt-test',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async () => Response.json({ choices: [{ message: { content: 'pong' } }] }),
+  });
+
+  const agent = new Agent({
+    model,
+    toolbox: new Toolbox([dummyTool]),
+    instructions: 'Respond.',
+    history: [{ role: 'user', content: 'hello' }, { role: 'assistant', content: 'hi' }],
+  });
+
+  // 1. Empty array rejected
+  assert.throws(
+    () => agent.compact([]),
+    err => err instanceof DjinnError && err.code === 'INVALID_COMPACTION',
+  );
+
+  // 2. Orphaned tool entry at index 0 (no preceding user turn) rejected
+  assert.throws(
+    () => agent.compact([{ role: 'tool', tool: 'ping', args: {}, ok: true, result: { ok: true }, callId: 'c1' }]),
+    err => err instanceof DjinnError && err.code === 'INVALID_COMPACTION',
+  );
+
+  // 3. Orphaned tool_result missing tool name / args rejected
+  assert.throws(
+    () => agent.compact([
+      { role: 'user', content: 'hi' },
+      { role: 'tool', ok: true, result: { ok: true } },
+    ]),
+    err => err instanceof DjinnError && err.code === 'INVALID_COMPACTION',
+  );
+
+  // 4. Raw orphaned role: 'tool_result' rejected
+  assert.throws(
+    () => agent.compact([
+      { role: 'user', content: 'hi' },
+      { role: 'tool_result', toolCallId: 'c1', content: 'ok' },
+    ]),
+    err => err instanceof DjinnError && err.code === 'INVALID_COMPACTION',
+  );
+
+  // 5. Duplicate callId rejected
+  assert.throws(
+    () => agent.compact([
+      { role: 'user', content: 'hi' },
+      { role: 'tool', tool: 'ping', args: {}, ok: true, result: 1, callId: 'dup' },
+      { role: 'tool', tool: 'ping', args: {}, ok: true, result: 2, callId: 'dup' },
+    ]),
+    err => err instanceof DjinnError && err.code === 'INVALID_COMPACTION',
+  );
+
+  // Existing history must remain intact
+  assert.deepEqual(agent.history, [
+    { role: 'user', content: 'hello' },
+    { role: 'assistant', content: 'hi' },
+  ]);
+});
+
+test('Disabling a custom compaction tool via toolbox.disable() prevents compaction with zero overhead', async () => {
+  const { CodeTool } = await import('@djinn-ai/llm');
+  let seenToolNames = [];
+
+  const model = new OpenAIModel({
+    model: 'gpt-test',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async (_url, init) => {
+      seenToolNames = JSON.parse(init.body).tools.map(t => t.function.name);
+      return Response.json({ choices: [{ message: { content: 'Done.' } }] });
+    },
+  });
+
+  const pingTool = new CodeTool({
+    name: 'ping',
+    description: 'Ping',
+    inputSchema: { type: 'object', properties: {} },
+    handler: () => ({ ok: true }),
+  });
+
+  const compactTool = new CodeTool({
+    name: 'compact_context',
+    description: 'Compact context',
+    inputSchema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
+    handler: () => ({ compacted: true }),
+  });
+
+  const toolbox = new Toolbox([pingTool, compactTool]).disable(['compact_context']);
+  const agent = new Agent({
+    model,
+    toolbox,
+    defaultTools: Agent.defaultTools.disable(['clarify', 'confirm']),
+    instructions: 'Answer.',
+  });
+
+  const compactedEvents = [];
+  agent.on('agent.context.compacted', ev => compactedEvents.push(ev));
+
+  const res = await agent.run({ input: 'hi' });
+  assert.equal(res.ok, true);
+  assert.deepEqual(seenToolNames, ['ping']);
+  assert.equal(compactedEvents.length, 0);
+});
+
+test('StatelessAgent supports per-request turn-boundary compaction via onTurnEnd', async () => {
+  const { CodeTool } = await import('@djinn-ai/llm');
+  const adapter = new RamStoreAdapter();
+  const store = new AgentStore(adapter);
+
+  const seenMessages = [];
+  const replies = [
+    {
+      choices: [{
+        message: {
+          tool_calls: [{
+            id: 'call_stateless_1',
+            type: 'function',
+            function: { name: 'lookup', arguments: '{"id":"42"}' },
+          }],
+        },
+      }],
+    },
+    { choices: [{ message: { content: 'Item 42 is ready.' } }] },
+  ];
+
+  const model = new OpenAIModel({
+    model: 'gpt-stateless',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async (_url, init) => {
+      seenMessages.push(JSON.parse(init.body).messages);
+      return Response.json(replies.shift());
+    },
+  });
+
+  const lookupTool = new CodeTool({
+    name: 'lookup',
+    description: 'Lookup an item.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+    handler: ({ id }) => ({ id, status: 'ready', noise: 'x'.repeat(200) }),
+  });
+
+  const agent = new Agent({
+    model,
+    toolbox: new Toolbox([lookupTool]),
+    defaultTools: Agent.defaultTools.disable(['clarify', 'confirm']),
+    instructions: 'Look up item status.',
+    store,
+    stateless: true,
+  });
+
+  const compactedEvents = [];
+  agent.on('agent.context.compacted', ev => compactedEvents.push(ev));
+
+  const res = await agent.run({
+    input: 'Check item 42',
+    onTurnEnd: ({ history, turn, compact }) => {
+      if (turn === 1) {
+        compact([
+          { role: 'user', content: 'Check item 42 (compacted)' },
+          history[history.length - 1],
+        ]);
+      }
+    },
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 'completed');
+  assert.equal(res.value.content, 'Item 42 is ready.');
+
+  // Turn 2 saw the compacted user entry + preserved tool result
+  const turn2Messages = seenMessages[1].slice(1);
+  assert.equal(turn2Messages[0].role, 'user');
+  assert.equal(turn2Messages[0].content, 'Check item 42 (compacted)');
+  assert.equal(turn2Messages[1].role, 'assistant');
+  assert.equal(turn2Messages[1].tool_calls[0].function.name, 'lookup');
+  assert.equal(turn2Messages[2].role, 'tool');
+  assert.equal(turn2Messages[2].tool_call_id, turn2Messages[1].tool_calls[0].id);
+
+  assert.equal(compactedEvents.length, 1);
+  assert.deepEqual(compactedEvents[0], {
+    type: 'agent.context.compacted',
+    sessionId: res.value.sessionId,
+    turn: 1,
+    previousEntries: 2,
+    compactedEntries: 2,
+  });
+
+  const saved = await store.load(res.value.sessionId);
+  assert.equal(saved.history[0].content, 'Check item 42 (compacted)');
+});
+
+test('StatelessAgent scopes agent.compact() and agent.history per request via AsyncLocalStorage across concurrent runs', async () => {
+  const { CodeTool } = await import('@djinn-ai/llm');
+
+  const model = new OpenAIModel({
+    model: 'gpt-concurrent',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      const msgs = body.messages.slice(1); // skip system
+      const firstText = String(msgs[0].content);
+
+      // Request A: turn 1 calls compact_a, turn 2 returns final answer echoing first message
+      if (firstText.includes('REQ-A') && msgs.length === 1) {
+        return Response.json({
+          choices: [{
+            message: {
+              tool_calls: [{
+                id: 'call_a1',
+                type: 'function',
+                function: { name: 'compact_a', arguments: '{}' },
+              }],
+            },
+          }],
+        });
+      }
+      if (firstText === 'Compacted REQ-A') {
+        return Response.json({ choices: [{ message: { content: 'A done compacted' } }] });
+      }
+
+      // Request B: turn 1 calls slow_b, turn 2 returns final answer confirming uncompacted history
+      if (firstText.includes('REQ-B') && msgs.length === 1) {
+        return Response.json({
+          choices: [{
+            message: {
+              tool_calls: [{
+                id: 'call_b1',
+                type: 'function',
+                function: { name: 'slow_b', arguments: '{}' },
+              }],
+            },
+          }],
+        });
+      }
+      if (firstText.includes('REQ-B') && msgs.length > 1) {
+        return Response.json({ choices: [{ message: { content: 'B done intact' } }] });
+      }
+
+      throw new Error(`Unexpected messages: ${JSON.stringify(msgs)}`);
+    },
+  });
+
+  let statelessAgent;
+  let historySeenByA = null;
+  let historySeenByB = null;
+
+  const compactATool = new CodeTool({
+    name: 'compact_a',
+    description: 'Compact request A',
+    inputSchema: { type: 'object', properties: {} },
+    handler: async () => {
+      await new Promise(resolve => setTimeout(resolve, 15));
+      historySeenByA = statelessAgent.history;
+      statelessAgent.compact([{ role: 'user', content: 'Compacted REQ-A' }]);
+      return { compacted: true };
+    },
+  });
+
+  const slowBTool = new CodeTool({
+    name: 'slow_b',
+    description: 'Slow tool for request B',
+    inputSchema: { type: 'object', properties: {} },
+    handler: async () => {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      historySeenByB = statelessAgent.history;
+      return { ok: true };
+    },
+  });
+
+  statelessAgent = new Agent({
+    model,
+    toolbox: new Toolbox([compactATool, slowBTool]),
+    defaultTools: Agent.defaultTools.disable(['clarify', 'confirm']),
+    instructions: 'Handle request.',
+    stateless: true,
+  });
+
+  // Outside run(): history is empty and compact() throws AGENT_NOT_RUNNING
+  assert.deepEqual(statelessAgent.history, []);
+  assert.throws(
+    () => statelessAgent.compact([{ role: 'user', content: 'nope' }]),
+    err => err instanceof DjinnError && err.code === 'AGENT_NOT_RUNNING' && err.statusCode === 409,
+  );
+
+  // Run A and B concurrently on the exact same StatelessAgent singleton
+  const [resA, resB] = await Promise.all([
+    statelessAgent.run({ input: 'REQ-A verbose prompt' }),
+    statelessAgent.run({ input: 'REQ-B normal prompt' }),
+  ]);
+
+  assert.equal(resA.ok, true);
+  assert.equal(resA.status, 'completed');
+  assert.equal(resA.value.content, 'A done compacted');
+  assert.deepEqual(historySeenByA, [{ role: 'user', content: 'REQ-A verbose prompt' }]);
+  assert.equal(resA.value.history.length, 3);
+  assert.deepEqual(resA.value.history[0], { role: 'user', content: 'Compacted REQ-A' });
+  assert.equal(resA.value.history[1].role, 'tool');
+  assert.equal(resA.value.history[1].tool, 'compact_a');
+
+  assert.equal(resB.ok, true);
+  assert.equal(resB.status, 'completed');
+  assert.equal(resB.value.content, 'B done intact');
+  assert.deepEqual(historySeenByB, [{ role: 'user', content: 'REQ-B normal prompt' }]);
+  assert.equal(resB.value.history.length, 3);
+  assert.deepEqual(resB.value.history[0], { role: 'user', content: 'REQ-B normal prompt' });
+  assert.equal(resB.value.history[1].role, 'tool');
+  assert.equal(resB.value.history[1].tool, 'slow_b');
+
+  // After both runs settle, StatelessAgent retains zero instance history
+  assert.deepEqual(statelessAgent.history, []);
+});

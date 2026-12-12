@@ -32,6 +32,13 @@ export type StreamEvent =
   | { type: 'agent.tool.start'; turn: number; tool: string; args: Record<string, Json> }
   | { type: 'agent.tool.end'; turn: number; tool: string; ok: boolean; durationMs: number }
   | { type: 'agent.turn.end'; turn: number }
+  | {
+      type: 'agent.context.compacted';
+      sessionId?: string;
+      turn: number;
+      previousEntries: number;
+      compactedEntries: number;
+    }
   | { type: 'custom'; name: string; data: Json };
 
 export type StreamEventType = StreamEvent['type'];
