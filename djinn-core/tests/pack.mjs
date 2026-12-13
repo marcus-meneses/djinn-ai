@@ -10,7 +10,8 @@ const env = { ...process.env, npm_config_cache: process.env.npm_config_cache || 
 const run = (command, args, cwd = temporary) => execFileSync(command, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const pack = cwd => {
   const out = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporary], cwd));
-  return Array.isArray(out) ? out[0] : out;
+  if (Array.isArray(out)) return out[0];
+  return out && Array.isArray(out.files) ? out : Object.values(out)[0];
 };
 try {
   const packed = pack(root);
