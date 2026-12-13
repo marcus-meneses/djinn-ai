@@ -4,12 +4,8 @@ import {
   MemoryStore,
   type Json,
 } from '@djinn-ai/core';
-import {
-  CodeTool,
-  type CodeToolOptions,
-  type ToolAnnotations,
-  type ToolInputSchema,
-} from '@djinn-ai/llm';
+import { CodeTool, type CodeToolOptions } from './code-tool.js';
+import type { ToolAnnotations, ToolInputSchema } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;

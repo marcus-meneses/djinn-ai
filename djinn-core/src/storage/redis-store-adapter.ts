@@ -1,12 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import {
-  assertJson,
-  DjinnError,
-  StoreAdapter,
-  validateId,
-  type Json,
-} from '@djinn-ai/core';
+import { DjinnError } from '../core/errors.js';
+import type { Json } from '../core/types.js';
+import { assertJson, validateId } from '../core/validation.js';
+import { StoreAdapter } from './adapter.js';
 import { RespRedisClient, type RedisConnectionOptions } from './resp-client.js';
 
 const RELEASE_LOCK_LUA = `

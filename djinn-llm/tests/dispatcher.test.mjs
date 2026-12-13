@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DjinnError, MemoryStore, RamStoreAdapter } from '@djinn-ai/core';
-import { CodeTool, Toolbox } from '@djinn-ai/llm';
-import { Dispatcher, DispatcherTool, redactValue, selectFields } from '../dist/index.js';
+import { CodeTool, Dispatcher, DispatcherTool, DjinnError, MemoryStore, RamStoreAdapter, Toolbox, redactValue, selectFields } from '../dist/index.js';
 
 test('Dispatcher hydrates vault, memory, resolved, and typed args placeholders safely and hides internals from tool schema', async () => {
   const memoryStore = new MemoryStore(new RamStoreAdapter());

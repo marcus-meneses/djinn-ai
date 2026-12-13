@@ -5,13 +5,23 @@ export {
   StoreAdapter,
   FileStoreAdapter,
   RamStoreAdapter,
+  RedisStoreAdapter,
+  RespRedisClient,
   MemoryStore,
   validateMemoryRecord,
   InteractionStore,
   validateInteractionRecord,
 } from '@djinn-ai/core';
-export { memoryTools } from '@djinn-ai/llm';
-export type { MemoryToolsOptions } from '@djinn-ai/llm';
+export { memoryTools, Dispatcher, DispatcherTool, redactValue, selectFields } from '@djinn-ai/llm';
+export type {
+  MemoryToolsOptions,
+  DispatchMethod,
+  DispatcherMemoryBinding,
+  DispatcherOptions,
+  DispatcherRequestTemplate,
+  DispatcherTransformContext,
+  DispatcherToolOptions,
+} from '@djinn-ai/llm';
 export type {
   AgentConstructor,
   AgentFactoryOptions,

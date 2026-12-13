@@ -6,6 +6,15 @@ export { CodeTool } from './tools/code-tool.js';
 export { Toolbox } from './tools/toolbox.js';
 export { memoryTools } from './tools/memory-tools.js';
 export type { MemoryToolsOptions } from './tools/memory-tools.js';
+export { Dispatcher, DispatcherTool, redactValue, selectFields } from './tools/dispatcher.js';
+export type {
+  DispatchMethod,
+  DispatcherMemoryBinding,
+  DispatcherOptions,
+  DispatcherRequestTemplate,
+  DispatcherTransformContext,
+  DispatcherToolOptions,
+} from './tools/dispatcher.js';
 export { Step, SubStep, Flow } from './types.js';
 export {
   DjinnEngine,
@@ -13,6 +22,8 @@ export {
   StoreAdapter,
   FileStoreAdapter,
   RamStoreAdapter,
+  RedisStoreAdapter,
+  RespRedisClient,
   FlowStore,
   MemoryStore,
   validateMemoryRecord,

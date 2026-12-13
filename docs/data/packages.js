@@ -155,6 +155,41 @@ class RamStoreAdapter extends StoreAdapter {
     </div>
   </div>
 
+  <div class="class-block" id="cls-RedisStoreAdapter">
+    <h3><code>RedisStoreAdapter</code></h3>
+    <p>Zero-third-party-dependency distributed Redis <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> built directly into <code>@djinn-ai/core</code> with a native RESP2 TCP/TLS client, password/ACL <code>AUTH</code>, <code>SET NX PX</code> locks, automatic lease renewal, and atomic Lua compare-and-delete release. Interchangeable with <a href="#cls-FileStoreAdapter"><code>FileStoreAdapter</code></a> and <a href="#cls-RamStoreAdapter"><code>RamStoreAdapter</code></a>.</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — RedisStoreAdapter</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">class RedisStoreAdapter extends StoreAdapter {
+  readonly keyPrefix: string;
+  constructor(options?: {
+    url?: string;              // e.g. 'redis://:secret@127.0.0.1:6379/0' or 'rediss://...'
+    host?: string;             // default '127.0.0.1'
+    port?: number;             // default 6379
+    username?: string;
+    password?: string;
+    db?: number;               // default 0
+    tls?: boolean;
+    connectTimeoutMs?: number; // default 5000
+    keyPrefix?: string;        // default 'djinn'
+    lockTtlMs?: number;        // default 30000
+    lockWaitMs?: number;       // default 15000
+    lockPollMs?: number;       // default 25
+    client?: RedisClientLike;  // optional external client
+  });
+  ping(): Promise&lt;string&gt;;
+  close(): Promise&lt;void&gt;;
+}
+
+// One-line interchangeable swap between disk and Redis:
+import { FileStoreAdapter, FlowStore, RedisStoreAdapter, type StoreAdapter } from '@djinn-ai/core';
+const adapter: StoreAdapter = process.env.REDIS_HOST
+  ? new RedisStoreAdapter({ host: process.env.REDIS_HOST, password: process.env.REDIS_PASSWORD, keyPrefix: 'myapp' })
+  : new FileStoreAdapter('./.djinn');
+const flowStore = new FlowStore(adapter);</code></pre>
+    </div>
+  </div>
+
   <div class="class-block" id="cls-FlowStore">
     <h3><code>FlowStore</code></h3>
     <p>Domain store wrapping any <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> and validating every loaded/saved <code>FlowSession</code> snapshot.</p>
@@ -342,6 +377,45 @@ class Toolbox {
     </div>
   </div>
 
+  <div class="class-block" id="cls-Dispatcher">
+    <h3><code>Dispatcher</code> &amp; <code id="cls-DispatcherTool">DispatcherTool</code></h3>
+    <p>Secret-blind, template-driven HTTP tools built into <code>@djinn-ai/llm</code> (and re-exported by <code>@djinn-ai/agent</code>). <code>Dispatcher</code> owns <code>baseURL</code>, default headers, static <code>vault</code> secrets, <a href="#cls-MemoryStore"><code>MemoryStore</code></a> bindings, redirect blocking, and recursive <code>redactKeys</code>. <code>DispatcherTool extends CodeTool</code> composes directly into any <a href="#cls-Toolbox"><code>Toolbox</code></a>; the LLM only sees <code>name</code>, <code>description</code>, and <code>inputSchema</code>.</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Example — Secret-Blind HTTP Tools in a Standard Toolbox</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { MemoryStore, RamStoreAdapter } from '@djinn-ai/core';
+import { Dispatcher, DispatcherTool, Toolbox } from '@djinn-ai/llm';
+
+const memory = new MemoryStore(new RamStoreAdapter());
+await memory.set('user-42', 'accountId', 'acct_987');
+
+const bank = new Dispatcher({
+  baseURL: 'https://api.mybank.com/v1',
+  headers: { authorization: 'Bearer {{vault.bankToken}}' },
+  vault: { bankToken: process.env.BANK_TOKEN! },
+  memory: { store: memory, id: 'user-42' },
+  redactKeys: ['cpf', 'cardCvv'],
+});
+
+const getInvoice = new DispatcherTool(bank, {
+  name: 'get_invoice',
+  description: 'Fetch an invoice by ID.',
+  inputSchema: {
+    type: 'object',
+    properties: { invoiceId: { type: 'string' } },
+    required: ['invoiceId'],
+    additionalProperties: false,
+  },
+  request: {
+    method: 'GET',
+    path: '/accounts/{{memory.accountId}}/invoices/{{args.invoiceId}}',
+  },
+  select: ['id', 'amount', 'status', 'dueDate'],
+});
+
+const toolbox = new Toolbox([getInvoice]);</code></pre>
+    </div>
+  </div>
+
   <!-- ============================ djinn-decision ========================= -->
   <h2 id="pkg-decision">djinn-decision <span class="badge badge-decision">@djinn-ai/decision</span> <span class="badge badge-decision">core only</span></h2>
   <p>Zero-third-party-dependency deterministic Decision-API runtime and hardened provider models.</p>
@@ -439,172 +513,6 @@ agent.on(type, handler);
 app.all('/mcp', mcpServer.middleware());         // Express / Connect / Polka
 http.createServer(mcpServer.nodeHandler());      // node:http
 const res = await mcpServer.handle(httpRequest); // Fastify / Koa / Hono / custom</code></pre>
-    </div>
-  </div>
-
-  <!-- ============================ djinn-dispatcher ======================= -->
-  <h2 id="pkg-dispatcher">djinn-dispatcher <span class="badge badge-llm">@djinn-ai/dispatcher</span> <span class="badge badge-core">core + llm</span></h2>
-  <p>Secret-blind, template-driven HTTP tool dispatcher. Keeps <code>baseURL</code>, auth/vault secrets, <a href="#cls-MemoryStore"><code>MemoryStore</code></a> user identifiers, safe context-aware encoding, and response redaction inside trusted code while exposing clean, strictly-typed <a href="#cls-DispatcherTool"><code>DispatcherTool</code></a> (<code>extends CodeTool</code>) instances for any <a href="#cls-Toolbox"><code>Toolbox</code></a>.</p>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/core @djinn-ai/llm @djinn-ai/dispatcher"></div></div>
-
-  <div class="class-block" id="cls-Dispatcher">
-    <h3><code>Dispatcher</code></h3>
-    <p>Centralizes origin pinning (<code>baseURL</code>), default headers, static <code>vault</code> secrets, optional <a href="#cls-MemoryStore"><code>MemoryStore</code></a> binding, redirect blocking (<code>allowRedirects: false</code> by default), and recursive <code>redactKeys</code> (16 built-in secret/PII keys merged with custom keys).</p>
-    <div class="code-wrap">
-      <div class="code-header"><span>Stub — Dispatcher</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">class Dispatcher {
-  readonly baseURL: string;
-  constructor(options: {
-    baseURL: string;
-    headers?: Record&lt;string, string&gt;;
-    vault?: Record&lt;string, string&gt;;
-    memory?: { store: MemoryStore; id: string | (() =&gt; string | Promise&lt;string&gt;) };
-    timeoutMs?: number;                // default 15000
-    allowRedirects?: boolean;          // default false (blocks 3xx SSRF redirects)
-    redactKeys?: readonly string[];    // merged with built-in defaults
-    replaceDefaultRedactKeys?: boolean;
-    redactionValue?: string;           // default '[REDACTED]'
-    fetch?: typeof globalThis.fetch;
-  });
-}</code></pre>
-    </div>
-  </div>
-
-  <div class="class-block" id="cls-DispatcherTool">
-    <h3><code>DispatcherTool</code></h3>
-    <p>Extends <a href="#cls-CodeTool"><code>CodeTool</code></a>. Instantiate directly (<code>new DispatcherTool(dispatcher, options)</code>) or subclass (<code>extends DispatcherTool</code>) and pass straight into any <a href="#cls-Toolbox"><code>Toolbox</code></a> alongside regular <a href="#cls-CodeTool"><code>CodeTool</code></a>, <a href="#cls-LocalTool"><code>LocalTool</code></a>, or <a href="#cls-Mcp"><code>Mcp</code></a> tools. The LLM only sees <code>name</code>, <code>description</code>, and <code>inputSchema</code>.</p>
-    <p>Supports four fail-fast validated placeholder namespaces: <code>{{args.*}}</code> (checked against <code>inputSchema.properties</code> on boot), <code>{{memory.*}}</code>, <code>{{vault.*}}</code>, and <code>{{resolved.*}}</code>. Every response runs through <code>raw -&gt; transform? -&gt; select[]? -&gt; redactKeys (always)</code>.</p>
-    <div class="code-wrap">
-      <div class="code-header"><span>Stub — DispatcherTool &amp; Utilities</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">class DispatcherTool extends CodeTool {
-  readonly dispatcher: Dispatcher;
-  constructor(dispatcher: Dispatcher, options: {
-    name: string;
-    description: string;
-    inputSchema: ToolInputSchema;
-    annotations?: ToolAnnotations;
-    request: {
-      method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-      path: string; // relative path starting with single '/'
-      query?: Record&lt;string, string&gt;;
-      headers?: Record&lt;string, string&gt;;
-      body?: Json;  // exact "{{ns.key}}" preserves native JSON types
-    };
-    resolve?: (args: Record&lt;string, Json&gt;, ctx: { signal: AbortSignal }) =&gt; Record&lt;string, Json&gt; | Promise&lt;Record&lt;string, Json&gt;&gt;;
-    transform?: (raw: Json, ctx: { status: number; headers: Headers; signal: AbortSignal }) =&gt; Json | Promise&lt;Json&gt;;
-    select?: readonly string[];     // allowlist dot-paths (e.g. ['id', 'customer.name'])
-    redactKeys?: readonly string[]; // extra per-tool keys to scrub
-    timeoutMs?: number;
-  });
-}
-
-function selectFields(value: Json, paths: readonly string[]): Json;
-function redactValue(value: Json, keys: ReadonlySet&lt;string&gt; | readonly string[], replacement?: string): Json;</code></pre>
-    </div>
-
-    <div class="code-wrap">
-      <div class="code-header"><span>Example — Secret-Blind Billing Tools in a Standard Toolbox</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">import { MemoryStore, RamStoreAdapter } from '@djinn-ai/core';
-import { Toolbox } from '@djinn-ai/llm';
-import { Dispatcher, DispatcherTool } from '@djinn-ai/dispatcher';
-
-const memory = new MemoryStore(new RamStoreAdapter());
-await memory.set('user-42', 'accountId', 'acct_987');
-
-const bank = new Dispatcher({
-  baseURL: 'https://api.mybank.com/v1',
-  headers: { authorization: 'Bearer {{vault.bankToken}}' },
-  vault: { bankToken: process.env.BANK_TOKEN! },
-  memory: { store: memory, id: 'user-42' },
-  redactKeys: ['cpf', 'cardCvv'],
-});
-
-const getInvoice = new DispatcherTool(bank, {
-  name: 'get_invoice',
-  description: 'Fetch an invoice by ID.',
-  inputSchema: {
-    type: 'object',
-    properties: { invoiceId: { type: 'string' } },
-    required: ['invoiceId'],
-    additionalProperties: false,
-  },
-  request: {
-    method: 'GET',
-    path: '/accounts/{{memory.accountId}}/invoices/{{args.invoiceId}}',
-  },
-  select: ['id', 'amount', 'status', 'dueDate'],
-});
-
-const toolbox = new Toolbox([getInvoice]);</code></pre>
-    </div>
-    <div class="related-links">
-      <span>Related classes:</span>
-      <a class="cls-link" href="#cls-CodeTool">CodeTool</a>
-      <a class="cls-link" href="#cls-Toolbox">Toolbox</a>
-      <a class="cls-link" href="#cls-MemoryStore">MemoryStore</a>
-      <a class="cls-link" href="#cls-Agent">Agent</a>
-    </div>
-  </div>
-
-  <!-- ============================ djinn-store-redis ====================== -->
-  <h2 id="pkg-store-redis">djinn-store-redis <span class="badge badge-core">@djinn-ai/store-redis</span> <span class="badge badge-core">core only</span></h2>
-  <p>Zero-third-party-dependency distributed Redis <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> with built-in RESP2 TCP/TLS client, password/ACL <code>AUTH</code>, <code>SET NX PX</code> locks, automatic lease renewal, and atomic Lua compare-and-delete release.</p>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/core @djinn-ai/store-redis"></div></div>
-
-  <div class="class-block" id="cls-RedisStoreAdapter">
-    <h3><code>RedisStoreAdapter</code></h3>
-    <p>Extends <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> and passes the exact same conformance suite as <a href="#cls-FileStoreAdapter"><code>FileStoreAdapter</code></a> and <a href="#cls-RamStoreAdapter"><code>RamStoreAdapter</code></a>. Accepts either connection parameters (built-in zero-dep RESP2 client) or an injected <code>RedisClientLike</code> (e.g., <code>ioredis</code>).</p>
-    <div class="code-wrap">
-      <div class="code-header"><span>Stub — RedisStoreAdapter</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">class RedisStoreAdapter extends StoreAdapter {
-  readonly keyPrefix: string;
-  constructor(options?: {
-    url?: string;              // e.g. 'redis://:secret@127.0.0.1:6379/0' or 'rediss://...'
-    host?: string;             // default '127.0.0.1'
-    port?: number;             // default 6379
-    username?: string;
-    password?: string;
-    db?: number;               // default 0
-    tls?: boolean;
-    connectTimeoutMs?: number; // default 5000
-    keyPrefix?: string;        // default 'djinn'
-    lockTtlMs?: number;        // default 30000
-    lockWaitMs?: number;       // default 15000
-    lockPollMs?: number;       // default 25
-    client?: RedisClientLike;  // optional external client
-  });
-  ping(): Promise&lt;string&gt;;
-  close(): Promise&lt;void&gt;;
-}</code></pre>
-    </div>
-
-    <h3>Using <code>RedisStoreAdapter</code> Interchangeably with <code>FileStoreAdapter</code></h3>
-    <p>Because both <a href="#cls-FlowStore"><code>FlowStore</code></a> and <a href="#cls-AgentStore"><code>AgentStore</code></a> depend only on <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a>, switching from local disk files to distributed Redis is a one-line swap:</p>
-    <div class="code-wrap">
-      <div class="code-header"><span>Interchangeable adapter swap for FlowStore &amp; AgentStore</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">import { FileStoreAdapter, FlowStore, type StoreAdapter } from '@djinn-ai/core';
-import { AgentStore } from '@djinn-ai/agent';
-import { RedisStoreAdapter } from '@djinn-ai/store-redis';
-
-const adapter: StoreAdapter = process.env.REDIS_HOST
-  ? new RedisStoreAdapter({
-      host: process.env.REDIS_HOST,
-      port: Number(process.env.REDIS_PORT ?? 6379),
-      password: process.env.REDIS_PASSWORD,
-      keyPrefix: 'myapp',
-    })
-  : new FileStoreAdapter('./.djinn');
-
-// Identical domain code regardless of backend:
-const flowStore = new FlowStore(adapter);
-const agentStore = new AgentStore(adapter);</code></pre>
-    </div>
-    <div class="related-links">
-      <span>Related classes:</span>
-      <a class="cls-link" href="#cls-StoreAdapter">StoreAdapter</a>
-      <a class="cls-link" href="#cls-FileStoreAdapter">FileStoreAdapter</a>
-      <a class="cls-link" href="#cls-FlowStore">FlowStore</a>
-      <a class="cls-link" href="#cls-AgentStore">AgentStore</a>
     </div>
   </div>
 </section>

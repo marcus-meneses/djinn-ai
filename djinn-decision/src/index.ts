@@ -7,6 +7,8 @@ export {
   StoreAdapter,
   FileStoreAdapter,
   RamStoreAdapter,
+  RedisStoreAdapter,
+  RespRedisClient,
   FlowStore,
   MemoryStore,
   validateMemoryRecord,

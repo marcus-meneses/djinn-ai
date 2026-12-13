@@ -1,6 +1,6 @@
 import { connect as netConnect, type Socket } from 'node:net';
 import { connect as tlsConnect, type TLSSocket } from 'node:tls';
-import { DjinnError } from '@djinn-ai/core';
+import { DjinnError } from '../core/errors.js';
 
 export type RespValue = string | number | null | RespValue[];
 

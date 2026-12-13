@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { DjinnError } from '@djinn-ai/core';
-import { RedisStoreAdapter } from '../dist/index.js';
-import { runStoreAdapterSuite } from '../../djinn-core/tests/store-contract.mjs';
+import { DjinnError, RedisStoreAdapter } from '../dist/index.js';
+import { runStoreAdapterSuite } from './store-contract.mjs';
 import { startMockRedisServer } from './mock-redis-server.mjs';
 
 // 1. Run the exact same StoreAdapter conformance suite as RamStoreAdapter & FileStoreAdapter

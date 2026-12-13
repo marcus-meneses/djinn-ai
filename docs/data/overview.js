@@ -15,11 +15,11 @@ window.DJINN_DOCS.overview = `
   <div class="grid">
     <a class="card" href="#pkg-core" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/core <span class="badge badge-core">0 deps</span></div>
-      <p>Crash-safe <code>DjinnEngine</code> state machine, typed <code>State&lt;Schema&gt;</code>, <code>Flow</code> / <code>Step</code> / <code>SubStep</code>, <code>StoreAdapter</code>, <code>FileStoreAdapter</code>, <code>RamStoreAdapter</code>, <code>FlowStore</code>, <code>MemoryStore</code>, <code>InteractionStore</code>, and <code>EventStream</code>.</p>
+      <p>Crash-safe <code>DjinnEngine</code> state machine, typed <code>State&lt;Schema&gt;</code>, <code>Flow</code> / <code>Step</code> / <code>SubStep</code>, <code>StoreAdapter</code>, <code>FileStoreAdapter</code>, <code>RamStoreAdapter</code>, <code>RedisStoreAdapter</code>, <code>FlowStore</code>, <code>MemoryStore</code>, <code>InteractionStore</code>, and <code>EventStream</code>.</p>
     </a>
     <a class="card" href="#pkg-llm" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/llm <span class="badge badge-llm">core + ajv</span></div>
-      <p><code>DjinnLlm</code> router, <code>OpenAIModel</code>, <code>GeminiModel</code>, <code>AnthropicModel</code>, <code>ModelUsage</code> telemetry, SSE streaming, Streamable HTTP <code>Mcp</code> client, <code>CodeTool</code>, <code>LocalTool</code>, and <code>Toolbox</code>.</p>
+      <p><code>DjinnLlm</code> router, <code>OpenAIModel</code>, <code>GeminiModel</code>, <code>AnthropicModel</code>, <code>ModelUsage</code> telemetry, SSE streaming, Streamable HTTP <code>Mcp</code> client, <code>CodeTool</code>, <code>LocalTool</code>, secret-blind <code>Dispatcher</code> / <code>DispatcherTool</code>, and <code>Toolbox</code>.</p>
     </a>
     <a class="card" href="#pkg-decision" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/decision <span class="badge badge-decision">core only</span></div>
@@ -27,19 +27,11 @@ window.DJINN_DOCS.overview = `
     </a>
     <a class="card" href="#pkg-agent" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/agent <span class="badge badge-agent">core + llm</span></div>
-      <p>Bounded suspendable tool-calling <code>Agent</code> (<code>StatefulAgent</code> &amp; <code>StatelessAgent</code>), <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>), and <code>AgentStore</code>.</p>
+      <p>Bounded suspendable tool-calling <code>Agent</code> (<code>StatefulAgent</code> &amp; <code>StatelessAgent</code>), <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>), explicit <code>compact()</code>, and <code>AgentStore</code>.</p>
     </a>
     <a class="card" href="#pkg-mcp" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/mcp <span class="badge badge-agent">core + llm</span></div>
       <p>Framework-agnostic Streamable HTTP <code>McpServer</code> exposing any <code>Toolbox</code> via <code>middleware()</code>, <code>nodeHandler()</code>, or <code>handle()</code>.</p>
-    </a>
-    <a class="card" href="#pkg-dispatcher" style="text-decoration:none;color:inherit;">
-      <div class="card-title">@djinn-ai/dispatcher <span class="badge badge-llm">core + llm</span></div>
-      <p>Secret-blind, template-driven HTTP <code>Dispatcher</code> &amp; <code>DispatcherTool</code> (<code>extends CodeTool</code>) with safe hydration, SSRF/redirect protection, <code>select</code> allowlists, and automatic response redaction.</p>
-    </a>
-    <a class="card" href="#pkg-store-redis" style="text-decoration:none;color:inherit;">
-      <div class="card-title">@djinn-ai/store-redis <span class="badge badge-core">core only</span></div>
-      <p>Zero-extra-dependency distributed <code>RedisStoreAdapter</code> (<code>SET NX PX</code> locks + Lua renewal/release) interchangeable with <code>FileStoreAdapter</code>.</p>
     </a>
   </div>
 
