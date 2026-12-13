@@ -8,8 +8,12 @@ const root = resolve('.');
 const temporary = await mkdtemp(join(tmpdir(), 'djinn-core-package-'));
 const env = { ...process.env, npm_config_cache: process.env.npm_config_cache || join(root, '../node_modules/.cache/npm') };
 const run = (command, args, cwd = temporary) => execFileSync(command, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const pack = cwd => {
+  const out = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporary], cwd));
+  return Array.isArray(out) ? out[0] : out;
+};
 try {
-  const [packed] = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporary], root));
+  const packed = pack(root);
   assert.ok(packed.files.every(file => /^(dist\/|README.md$|LICENSE$|package.json$)/.test(file.path)));
   await writeFile(join(temporary, 'package.json'), JSON.stringify({ name: 'djinn-core-consumer-check', private: true, type: 'module' }));
   run('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', join(temporary, packed.filename)]);

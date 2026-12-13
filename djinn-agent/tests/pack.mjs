@@ -10,10 +10,14 @@ const llmRoot = resolve(root, '../djinn-llm');
 const temporary = await mkdtemp(join(tmpdir(), 'djinn-agent-package-'));
 const env = { ...process.env, npm_config_cache: process.env.npm_config_cache || join(root, '../node_modules/.cache/npm') };
 const run = (command, args, cwd = temporary) => execFileSync(command, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const pack = cwd => {
+  const out = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporary], cwd));
+  return Array.isArray(out) ? out[0] : out;
+};
 try {
-  const [packedCore] = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporary], coreRoot));
-  const [packedLlm] = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporary], llmRoot));
-  const [packedAgent] = JSON.parse(run('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporary], root));
+  const packedCore = pack(coreRoot);
+  const packedLlm = pack(llmRoot);
+  const packedAgent = pack(root);
   assert.ok(packedAgent.files.every(file => /^(dist\/|README.md$|LICENSE$|package.json$)/.test(file.path)));
   await writeFile(join(temporary, 'package.json'), JSON.stringify({
     name: 'djinn-agent-consumer-check',
