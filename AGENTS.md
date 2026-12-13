@@ -4,12 +4,13 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 
 ## Workspace operations
 
-- **Repository layout:** Root `package.json` manages six publishable npm workspaces (included in root `build`/`check`/`test`/`pack:check`):
+- **Repository layout:** Root `package.json` manages seven publishable npm workspaces (included in root `build`/`check`/`test`/`pack:check`):
   - `djinn-core/` (`@djinn-ai/core`) — zero runtime dependencies.
   - `djinn-llm/` (`@djinn-ai/llm`) — depends on `@djinn-ai/core` + `ajv`.
   - `djinn-decision/` (`@djinn-ai/decision`) — depends only on `@djinn-ai/core`.
   - `djinn-agent/` (`@djinn-ai/agent`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
   - `djinn-mcp/` (`@djinn-ai/mcp`) — depends on `@djinn-ai/core` + `@djinn-ai/llm`.
+  - `djinn-dispatcher/` (`@djinn-ai/dispatcher`) — depends on `@djinn-ai/core` + `@djinn-ai/llm` (zero third-party deps).
   - `djinn-store-redis/` (`@djinn-ai/store-redis`) — depends only on `@djinn-ai/core` (zero third-party deps).
   - *Internal / workspace-private (excluded from root production build):* `djinn-rag/` (`@djinn-ai/rag`, `"private": true`).
 - **Local examples:** `examples/` is gitignored and used for local manual verification against real LLM/MCP endpoints.
@@ -44,6 +45,7 @@ Treat `instructions` as the foundational product brief and this file (`AGENTS.md
 - Tooling in `@djinn-ai/llm`: `Mcp.provide()` discovers tools once via Streamable HTTP / JSON-RPC `tools/list` into inner `Tool` instances (supporting SSE, `initialize`, `mcp-session-id`, `isError` detail, and `close()`); `CodeTool` runs in-process JS/TS tools and `LocalTool` runs stdio tools (each defining 1 tool, with optional `suspend: true`); `Toolbox` is the sole scope manager (`enable()` allowlist / `disable()` denylist returning immutable `Toolbox` views) composing `Mcp | Tool | LocalTool | CodeTool` and pairing with `model.act()` / `toolbox.call()`.
 - Bounded multi-turn agent loops live in `@djinn-ai/agent` (`Agent` factory returning `StatefulAgent` by default or `StatelessAgent` when `stateless: true`), with built-in `Agent.defaultTools` (`clarify`, `confirm`), suspendable tools, native multi-turn tool history, `AgentStore` persistence, bounded by `maxTurns` and `signal`, with zero silent retries.
 - `@djinn-ai/mcp` (`McpServer`) serves any `Toolbox` over Streamable HTTP / JSON-RPC 2.0 via `middleware()`, `nodeHandler()`, or framework-agnostic `handle()`.
+- `@djinn-ai/dispatcher` (`Dispatcher`, `DispatcherTool`, `selectFields`, `redactValue`) builds secret-blind, template-driven HTTP `DispatcherTool` (`extends CodeTool`) instances for any `Toolbox`, with fail-fast placeholder validation (`args`, `memory`, `vault`, `resolved`), context-aware safe hydration, SSRF/redirect protection, allowlist projection (`select`), and automatic recursive response redaction (`redactKeys`).
 - `@djinn-ai/rag` (`Rag`) provides chunkers (`TextChunker`, `MarkdownChunker`), embeddings (`OpenAIEmbeddingModel`, `GeminiEmbeddingModel`), vector stores (`MemoryVectorStore`, `JsonVectorStore` with hybrid vector+BM25 RRF), rerankers (`HttpReranker`, `LlmReranker`), grounded generation, and `Rag.asTool()`.
 
 ## Persistence and safety

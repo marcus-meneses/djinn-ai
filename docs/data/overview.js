@@ -33,6 +33,10 @@ window.DJINN_DOCS.overview = `
       <div class="card-title">@djinn-ai/mcp <span class="badge badge-agent">core + llm</span></div>
       <p>Framework-agnostic Streamable HTTP <code>McpServer</code> exposing any <code>Toolbox</code> via <code>middleware()</code>, <code>nodeHandler()</code>, or <code>handle()</code>.</p>
     </a>
+    <a class="card" href="#pkg-dispatcher" style="text-decoration:none;color:inherit;">
+      <div class="card-title">@djinn-ai/dispatcher <span class="badge badge-llm">core + llm</span></div>
+      <p>Secret-blind, template-driven HTTP <code>Dispatcher</code> &amp; <code>DispatcherTool</code> (<code>extends CodeTool</code>) with safe hydration, SSRF/redirect protection, <code>select</code> allowlists, and automatic response redaction.</p>
+    </a>
     <a class="card" href="#pkg-store-redis" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/store-redis <span class="badge badge-core">core only</span></div>
       <p>Zero-extra-dependency distributed <code>RedisStoreAdapter</code> (<code>SET NX PX</code> locks + Lua renewal/release) interchangeable with <code>FileStoreAdapter</code>.</p>

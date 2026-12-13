@@ -72,6 +72,15 @@ window.DJINN_DOCS.reference = `
     <p>Full lifecycle telemetry for every turn and tool invocation inside <code>Agent.run()</code>.</p>
   </div>
 
+  <div class="event-card ref-item" data-search="agent.context.compacted compact history sessionId turn previousEntries compactedEntries">
+    <div class="event-card-head">
+      <code>agent.context.compacted</code>
+      <span class="badge badge-agent">Agent</span>
+    </div>
+    <code>{ type: 'agent.context.compacted', sessionId?: string, turn: number, previousEntries: number, compactedEntries: number }</code>
+    <p>Emitted at the turn boundary whenever caller-controlled compaction (via <code>agent.compact()</code> or <code>onTurnEnd</code>) replaces conversation history.</p>
+  </div>
+
   <div class="event-card ref-item" data-search="custom emit context.emit">
     <div class="event-card-head">
       <code>custom</code>
