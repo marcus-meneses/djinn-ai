@@ -33,6 +33,7 @@ import type {
 } from './types.js';
 import { DjinnError } from './errors.js';
 import { FlowStore } from '../storage/flow-store.js';
+import { InteractionStore } from '../storage/interaction-store.js';
 import { assertJson, validateFlowSession, validateId } from './validation.js';
 import { Diagnostics } from './diagnostics.js';
 import { InteractionDeadline } from './deadline.js';
@@ -58,6 +59,7 @@ export class DjinnEngine<
   private readonly flows = new Map<string, Flow<StepExtras, SubStepExtras, StateSchema>>();
   private readonly executedFlows = new Map<string, Flow<StepExtras, SubStepExtras, StateSchema>>();
   private readonly store: FlowStore;
+  private readonly interactions: InteractionStore | undefined;
   private readonly ttl: number;
   private readonly interactionTimeoutMs: number | undefined;
   private readonly maxSteps: number;
@@ -86,6 +88,10 @@ export class DjinnEngine<
       ? adapterOrFactory({ deadline: this.deadline, logs: this.logs, stream: this.stream })
       : adapterOrFactory;
     this.store = options.store ?? new FlowStore();
+    if (options.interactions !== undefined && !(options.interactions instanceof InteractionStore)) {
+      throw new DjinnError('INVALID_CONFIGURATION', 'interactions must be an InteractionStore instance', 400);
+    }
+    this.interactions = options.interactions;
     this.interactionTimeoutMs = options.interactionTimeoutMs;
     if (this.interactionTimeoutMs !== undefined && (!Number.isSafeInteger(this.interactionTimeoutMs) || this.interactionTimeoutMs <= 0 || this.interactionTimeoutMs > 2_147_483_647)) {
       throw new DjinnError('INVALID_CONFIGURATION', 'Interaction timeout must be a positive integer up to 2147483647', 400);
@@ -183,7 +189,7 @@ export class DjinnEngine<
         this.logs.emit('info', 'flow.selected', { selectedFlow: null, activeFlow: session.active?.flow ?? null, sensitive: true });
         this.stream.emit({ type: 'flow.selected', flow: session.active?.flow ?? null, decision: 'continue' });
         await this.runSteps(session, undefined, request.input);
-        return this.issue(session, true, '[redacted]');
+        return this.issue(session, true, '[redacted]', true);
       }
       if (!resumedCompensation && !await this.select(session)) return this.issue(session, true, request.input);
       await this.runSteps(session);
@@ -370,6 +376,9 @@ export class DjinnEngine<
     validateId(sessionId);
     await this.logs.run({ sessionId }, () => this.store.exclusive(sessionId, async () => {
       await this.store.delete(sessionId);
+      if (this.interactions) {
+        await this.interactions.clear(sessionId);
+      }
       this.logs.emit('info', 'session.deleted', {});
     }));
   }
@@ -416,7 +425,7 @@ export class DjinnEngine<
     }
   }
 
-  private async issue(session: FlowSession, recordConversation = false, userInput?: Json): Promise<InteractionResult> {
+  private async issue(session: FlowSession, recordConversation = false, userInput?: Json, sensitive = false): Promise<InteractionResult> {
     if (recordConversation && session.lastInteraction?.outcome !== 'selection_failed' && this.conversationLimit > 0) {
       session.conversation = appendConversationTurn(
         session.conversation,
@@ -431,6 +440,24 @@ export class DjinnEngine<
     const { token, record } = mintToken(session.id, session.generation, this.ttl);
     session.token = record;
     await this.save(session);
+    if (recordConversation && session.lastInteraction?.outcome !== 'selection_failed' && this.interactions) {
+      const activeFlow = session.active?.flow ?? session.archive[session.archive.length - 1]?.flow ?? null;
+      await this.interactions.append(session.id, [
+        {
+          role: 'user',
+          content: sensitive ? '[REDACTED]' : (userInput === undefined ? session.input : userInput),
+          flow: activeFlow,
+          status: session.status,
+          ...(sensitive ? { sensitive: true } : {}),
+        },
+        {
+          role: 'assistant',
+          content: session.output,
+          flow: activeFlow,
+          status: session.status,
+        },
+      ]);
+    }
     this.logs.emit('debug', 'token.issued', { flowId: session.active?.flow ?? null, stepId: session.active?.position ?? null, generation: session.generation, ttlMs: this.ttl });
     return {
       sessionId: session.id, status: session.status, output: structuredClone(session.output), token,

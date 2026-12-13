@@ -4,6 +4,7 @@ import {
   assertJson,
   DjinnError,
   EventStream,
+  InteractionStore,
   validateId,
   type InteractionProblem,
   type Json,
@@ -80,6 +81,8 @@ export interface AgentOptions {
   instructions: string;
   /** Optional durable session store (e.g., `new AgentStore(new FileStoreAdapter('./.djinn-agent'))`). */
   store?: AgentStore;
+  /** Optional append/read-only per-session interaction transcript store updated automatically on every run(). */
+  interactions?: InteractionStore;
   /** Maximum act -> tool turns before failing with AGENT_MAX_TURNS (default 6, max 50). */
   maxTurns?: number;
   /** Maximum UTF-8 byte size per tool result sent back in model toolHistory (default 24576 / 24 KiB). */
@@ -412,6 +415,7 @@ export class StatelessAgent {
   private readonly toolbox: Toolbox;
   private readonly instructions: string;
   private readonly store: AgentStore | undefined;
+  private readonly interactions: InteractionStore | undefined;
   private readonly maxTurns: number;
   private readonly maxToolResultBytes: number;
   private readonly stream: EventStream;
@@ -436,6 +440,9 @@ export class StatelessAgent {
     if (options.store !== undefined && !(options.store instanceof AgentStore)) {
       throw new DjinnError('INVALID_AGENT', 'Agent store must be an AgentStore instance', 400);
     }
+    if (options.interactions !== undefined && !(options.interactions instanceof InteractionStore)) {
+      throw new DjinnError('INVALID_AGENT', 'Agent interactions must be an InteractionStore instance', 400);
+    }
     if (typeof options.instructions !== 'string' || !options.instructions.trim()) {
       throw new DjinnError('INVALID_AGENT', 'Agent instructions must be a nonempty string', 400);
     }
@@ -447,6 +454,7 @@ export class StatelessAgent {
     this.toolbox = mergeToolboxes(options.toolbox, defaultTools);
     this.instructions = options.instructions.trim();
     this.store = options.store;
+    this.interactions = options.interactions;
     this.maxTurns = validateMaxTurns(options.maxTurns, DEFAULT_MAX_TURNS);
     this.maxToolResultBytes = validateMaxToolResultBytes(options.maxToolResultBytes);
     this.stream = options.stream ?? new EventStream();
@@ -485,16 +493,36 @@ export class StatelessAgent {
     active.stageCompaction(validated);
   }
 
-  /** Deletes a persisted agent session under its exclusive store lock. Requires a configured `store`. */
+  /** Deletes a persisted agent session (and any recorded interactions) under its exclusive lock. */
   async deleteSession(sessionId: string): Promise<void> {
-    if (!this.store) {
-      throw new DjinnError('INVALID_AGENT_RUN', 'deleteSession requires a configured Agent store', 400);
+    if (!this.store && !this.interactions) {
+      throw new DjinnError('INVALID_AGENT_RUN', 'deleteSession requires a configured Agent store or interactions store', 400);
     }
     if (typeof sessionId !== 'string') {
       throw new DjinnError('INVALID_SESSION_ID', 'Invalid session identifier', 400);
     }
     validateId(sessionId);
-    await this.store.exclusive(sessionId, () => this.store!.delete(sessionId));
+    if (this.store) {
+      await this.store.exclusive(sessionId, () => this.store!.delete(sessionId));
+    }
+    if (this.interactions) {
+      await this.interactions.clear(sessionId);
+    }
+  }
+
+  private async recordInteraction(sessionId: string, input: Json, result: AgentResult): Promise<void> {
+    if (!this.interactions || !result.ok) return;
+    if (result.status === 'completed') {
+      await this.interactions.append(sessionId, [
+        { role: 'user', content: input, status: 'completed' },
+        { role: 'assistant', content: result.value.content, status: 'completed' },
+      ]);
+    } else if (result.status === 'suspended') {
+      await this.interactions.append(sessionId, [
+        { role: 'user', content: input, status: 'suspended' },
+        { role: 'assistant', content: formatSuspendPrompt(result.value.tool, result.value.args), status: 'suspended' },
+      ]);
+    }
   }
 
   async run(options: StatelessAgentRunOptions): Promise<AgentResult> {
@@ -536,12 +564,33 @@ export class StatelessAgent {
           history: structuredClone(nextHistory),
           updatedAt: new Date().toISOString(),
         });
+        await this.recordInteraction(sessionId, options.input, result);
         return result;
       });
     }
 
+    if (this.interactions) {
+      const sessionId = options.sessionId ?? randomUUID();
+      if (typeof sessionId !== 'string') {
+        throw new DjinnError('INVALID_SESSION_ID', 'Invalid session identifier', 400);
+      }
+      validateId(sessionId);
+      const priorHistory = validateHistory(options.history);
+      const result = await this.executeLoop(
+        options.input,
+        priorHistory,
+        limit,
+        options.signal,
+        options.onEvent,
+        options.onTurnEnd,
+        sessionId,
+      );
+      await this.recordInteraction(sessionId, options.input, result);
+      return result;
+    }
+
     if (options.sessionId !== undefined) {
-      throw new DjinnError('INVALID_AGENT_RUN', 'sessionId requires a configured Agent store', 400);
+      throw new DjinnError('INVALID_AGENT_RUN', 'sessionId requires a configured Agent store or interactions store', 400);
     }
     const priorHistory = validateHistory(options.history);
     return this.executeLoop(
@@ -779,6 +828,7 @@ export class StatelessAgent {
 export class StatefulAgent {
   private readonly runner: StatelessAgent;
   private readonly hasStore: boolean;
+  private readonly hasInteractions: boolean;
   private _history: AgentHistoryEntry[];
   private _sessionId: string | undefined;
   private running = false;
@@ -786,9 +836,10 @@ export class StatefulAgent {
   constructor(options: StatefulAgentOptions) {
     this.runner = new StatelessAgent(options);
     this.hasStore = options.store !== undefined;
+    this.hasInteractions = options.interactions !== undefined;
     if (options.sessionId !== undefined) {
-      if (!this.hasStore) {
-        throw new DjinnError('INVALID_AGENT', 'Agent sessionId requires a configured store', 400);
+      if (!this.hasStore && !this.hasInteractions) {
+        throw new DjinnError('INVALID_AGENT', 'Agent sessionId requires a configured store or interactions store', 400);
       }
       if (typeof options.sessionId !== 'string') {
         throw new DjinnError('INVALID_SESSION_ID', 'Invalid session identifier', 400);
@@ -843,8 +894,8 @@ export class StatefulAgent {
     if (this.running) {
       throw new DjinnError('AGENT_BUSY', 'Cannot delete a stateful Agent session while a run is in progress', 409);
     }
-    if (!this.hasStore) {
-      throw new DjinnError('INVALID_AGENT_RUN', 'deleteSession requires a configured Agent store', 400);
+    if (!this.hasStore && !this.hasInteractions) {
+      throw new DjinnError('INVALID_AGENT_RUN', 'deleteSession requires a configured Agent store or interactions store', 400);
     }
     const targetId = sessionId ?? this._sessionId;
     if (targetId === undefined) return;
@@ -867,17 +918,19 @@ export class StatefulAgent {
     }
     this.running = true;
     try {
+      const effectiveSessionId = options.sessionId ?? this._sessionId;
       const result = this.hasStore
         ? await this.runner.run({
             ...options,
-            ...((options.sessionId ?? this._sessionId) ? { sessionId: options.sessionId ?? this._sessionId! } : {}),
+            ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
           })
         : await this.runner.run({
             ...options,
+            ...(this.hasInteractions && effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
             history: this._history,
           });
       this._history = result.ok ? structuredClone(result.value.history) : structuredClone(result.history);
-      if (this.hasStore) {
+      if (this.hasStore || this.hasInteractions) {
         this._sessionId = result.ok ? result.value.sessionId : result.sessionId;
       }
       return result;

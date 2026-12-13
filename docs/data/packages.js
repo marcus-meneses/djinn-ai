@@ -193,6 +193,25 @@ const box = memoryTools(memoryStore, { id: 'user-42' }); // pinned id (or omit i
     </div>
   </div>
 
+  <div class="class-block" id="cls-InteractionStore">
+    <h3><code>InteractionStore</code></h3>
+    <p>Optional append/read-only per-session transcript store wrapping any <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a>. Pass via <code>interactions</code> on <a href="#cls-DjinnLlm"><code>DjinnLlm</code></a>, <a href="#cls-DjinnDecision"><code>DjinnDecision</code></a>, or <a href="#cls-Agent"><code>Agent</code></a> to automatically record full turn-by-turn user/assistant interactions outside hot <code>FlowSession</code> / <code>AgentSession</code> checkpoints (honoring <code>sensitive: true</code> redaction and <code>deleteSession()</code> cleanup).</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — InteractionStore</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">class InteractionStore {
+  constructor(adapter?: StoreAdapter, options?: { maxEntries?: number; maxRecordBytes?: number });
+  list(sessionId: string, options?: { offset?: number; limit?: number }): Promise&lt;InteractionEntry[]&gt;;
+  count(sessionId: string): Promise&lt;number&gt;;
+  clear(sessionId: string): Promise&lt;void&gt;;
+}
+
+// Automatically updated per turn when provided:
+const interactions = new InteractionStore(adapter);
+const llm = new DjinnLlm({ flows, model, store: new FlowStore(adapter), interactions });
+const transcript = await interactions.list(sessionId, { offset: 0, limit: 50 });</code></pre>
+    </div>
+  </div>
+
   <div class="class-block" id="cls-EventStream">
     <h3><code>EventStream</code> &amp; <code>Logger</code></h3>
     <p><code>EventStream</code> delivers out-of-band workflow, streaming text (<code>text.delta</code>), agent, and token usage (<code>model.usage</code>) events with per-request <code>AsyncLocalStorage</code> isolation. <code>ConsoleLogger</code> and <code>NoopLogger</code> handle redacted structured diagnostics.</p>

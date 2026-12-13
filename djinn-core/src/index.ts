@@ -18,6 +18,14 @@ export { RamStoreAdapter } from './storage/ram-store-adapter.js';
 export { FlowStore } from './storage/flow-store.js';
 export { MemoryStore, validateMemoryRecord } from './storage/memory-store.js';
 export type { MemoryEntry, MemoryRecord, MemoryStoreOptions } from './storage/memory-store.js';
+export { InteractionStore, validateInteractionRecord } from './storage/interaction-store.js';
+export type {
+  InteractionEntry,
+  NewInteractionEntry,
+  InteractionRecord,
+  InteractionListOptions,
+  InteractionStoreOptions,
+} from './storage/interaction-store.js';
 export { createMiddleware } from './integrations/express.js';
 export type { LogHandler, LoggerInput } from './core/logger.js';
 export type {

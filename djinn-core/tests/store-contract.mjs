@@ -5,6 +5,7 @@ import {
   DjinnEngine,
   DjinnError,
   FlowStore,
+  InteractionStore,
   MemoryStore,
   StoreAdapter,
   complete,
@@ -225,5 +226,69 @@ export function runStoreAdapterSuite(name, createConnector) {
     await memory.clear(userA);
     assert.deepEqual(await memory.getAll(userA), []);
     assert.equal((await memory.get(userB, 'currency')).value, 'USD');
+  });
+
+  test(`[${name}] InteractionStore records DjinnEngine turns automatically, redacts sensitive waits, paginates, and clears on deleteSession()`, async t => {
+    const { adapter, cleanup } = await createConnector();
+    if (cleanup) t.after(cleanup);
+
+    // Share the exact same StoreAdapter across FlowStore and InteractionStore (zero key collision)
+    const flowStore = new FlowStore(adapter);
+    const interactions = new InteractionStore(adapter);
+
+    const flow = {
+      id: 'verify',
+      description: 'Verify PIN',
+      initial: 'ask_pin',
+      steps: {
+        ask_pin: {
+          onExecute: () => wait({ resume: 'check_pin', sensitive: true, output: 'Enter your PIN' }),
+        },
+        check_pin: {
+          onExecute: ({ input }) => complete({ output: input === '9999' ? 'Verified' : 'Denied' }),
+        },
+      },
+    };
+
+    const engine = new DjinnEngine(
+      {
+        select: async () => ({ type: 'flow', flow: 'verify' }),
+        createStepExtras: () => ({}),
+        createSubStepExtras: () => ({}),
+      },
+      { flows: [flow], store: flowStore, interactions, conversationLimit: 2 },
+    );
+
+    const created = await engine.createSession();
+    const turn1 = await engine.interact({ token: created.token, input: 'Unlock vault' });
+    assert.equal(turn1.status, 'waiting');
+    const turn2 = await engine.interact({ token: turn1.token, input: '9999' });
+    assert.equal(turn2.status, 'completed');
+    assert.equal(turn2.output, 'Verified');
+
+    // All 4 entries persisted even though conversationLimit was 2
+    assert.equal(await interactions.count(created.sessionId), 4);
+    const all = await interactions.list(created.sessionId);
+    assert.equal(all[0].role, 'user');
+    assert.equal(all[0].content, 'Unlock vault');
+    assert.equal(all[1].role, 'assistant');
+    assert.equal(all[1].content, 'Enter your PIN');
+    // Sensitive input must be redacted in InteractionStore too!
+    assert.equal(all[2].role, 'user');
+    assert.equal(all[2].content, '[REDACTED]');
+    assert.equal(all[2].sensitive, true);
+    assert.equal(all[3].role, 'assistant');
+    assert.equal(all[3].content, 'Verified');
+
+    // Pagination via offset / limit
+    const page = await interactions.list(created.sessionId, { offset: 1, limit: 2 });
+    assert.equal(page.length, 2);
+    assert.equal(page[0].content, 'Enter your PIN');
+    assert.equal(page[1].content, '[REDACTED]');
+
+    // deleteSession() cleans up both FlowStore and InteractionStore
+    await engine.deleteSession(created.sessionId);
+    assert.equal(await flowStore.load(created.sessionId), null);
+    assert.equal(await interactions.count(created.sessionId), 0);
   });
 }

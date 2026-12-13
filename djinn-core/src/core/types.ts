@@ -4,6 +4,7 @@ import type { InteractionDeadline } from './deadline.js';
 import type { LoggerInput } from './logger.js';
 import type { State, StateData, StateSchemaRecord } from './state.js';
 import type { FlowStore } from '../storage/flow-store.js';
+import type { InteractionStore } from '../storage/interaction-store.js';
 import type { EventStream, StreamEvent, StreamHandler } from './stream.js';
 import {
   complete,
@@ -375,6 +376,8 @@ export interface DjinnEngineOptions<
   /** Optional shared EventStream for registering out-of-band stream listeners. */
   stream?: EventStream;
   store?: FlowStore;
+  /** Optional append/read-only per-session interaction transcript store updated automatically on every turn. */
+  interactions?: InteractionStore;
   tokenTtlMs?: number;
   /** Optional cooperative budget for waits/HTTP and starting application operations. */
   interactionTimeoutMs?: number;

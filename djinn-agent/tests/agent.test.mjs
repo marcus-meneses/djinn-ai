@@ -15,7 +15,7 @@ import {
   Toolbox,
   complete,
 } from '@djinn-ai/llm';
-import { Agent, AgentStore, MemoryStore, RamStoreAdapter, StatefulAgent, StatelessAgent, memoryTools } from '../dist/index.js';
+import { Agent, AgentStore, InteractionStore, MemoryStore, RamStoreAdapter, StatefulAgent, StatelessAgent, memoryTools } from '../dist/index.js';
 
 async function createTools() {
   const mcp = await Mcp.provide({
@@ -1294,4 +1294,62 @@ test('StatelessAgent scopes agent.compact() and agent.history per request via As
 
   // After both runs settle, StatelessAgent retains zero instance history
   assert.deepEqual(statelessAgent.history, []);
+});
+
+test('Agent records completed and suspended turns automatically into InteractionStore and clears on deleteSession()', async () => {
+  const adapter = new RamStoreAdapter();
+  const store = new AgentStore(adapter);
+  const interactions = new InteractionStore(adapter);
+
+  const replies = [
+    { choices: [{ message: { tool_calls: [{ type: 'function', function: { name: 'clarify', arguments: '{"question":"Which city?"}' } }] } }] },
+    { choices: [{ message: { content: 'Weather in Lisbon is sunny.' } }] },
+  ];
+
+  const model = new OpenAIModel({
+    model: 'gpt-interactions',
+    baseURL: 'https://openai.test/v1',
+    rateLimit: false,
+    fetch: async () => Response.json(replies.shift()),
+  });
+
+  const weatherTool = new CodeTool({
+    name: 'weather',
+    description: 'Weather lookup',
+    inputSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+    handler: ({ city }) => ({ city, forecast: 'sunny' }),
+  });
+
+  const agent = new Agent({
+    model,
+    toolbox: new Toolbox([weatherTool]),
+    instructions: 'Check weather.',
+    store,
+    interactions,
+  });
+
+  const r1 = await agent.run({ input: 'Check weather' });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.status, 'suspended');
+  const sid = r1.value.sessionId;
+
+  const r2 = await agent.run({ input: 'Lisbon' });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.status, 'completed');
+
+  const log = await interactions.list(sid);
+  assert.equal(log.length, 4);
+  assert.equal(log[0].role, 'user');
+  assert.equal(log[0].content, 'Check weather');
+  assert.equal(log[1].role, 'assistant');
+  assert.equal(log[1].content, 'Which city?');
+  assert.equal(log[1].status, 'suspended');
+  assert.equal(log[2].role, 'user');
+  assert.equal(log[2].content, 'Lisbon');
+  assert.equal(log[3].role, 'assistant');
+  assert.equal(log[3].content, 'Weather in Lisbon is sunny.');
+  assert.equal(log[3].status, 'completed');
+
+  await agent.deleteSession();
+  assert.equal(await interactions.count(sid), 0);
 });

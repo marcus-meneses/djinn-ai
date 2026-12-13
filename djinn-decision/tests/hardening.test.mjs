@@ -5,6 +5,7 @@ import {
   DjinnDecision,
   FlowStore,
   GeminiDecisionModel,
+  InteractionStore,
   MemoryStore,
   RamStoreAdapter,
   State,
@@ -204,4 +205,43 @@ test('DjinnDecision can bootstrap State from MemoryStore.snapshot()', async () =
 
   const res = await runtime.interact({ input: 'help' });
   assert.equal(res.output, 'tier:vip');
+});
+
+test('DjinnDecision records interactions automatically when InteractionStore is configured', async () => {
+  const adapter = new RamStoreAdapter();
+  const interactions = new InteractionStore(adapter);
+
+  const model = new TypesafeDecisionModel({
+    model: 'decision-latest',
+    fetch: async () => Response.json({
+      answers: {
+        routing: { value: 'select_greet', probabilities: { select_greet: 0.99 } },
+        is_ambiguous: { probability: 0.01 },
+      },
+    }),
+  });
+
+  const runtime = new DjinnDecision({
+    flows: [{
+      id: 'greet',
+      description: 'Greet user',
+      initial: 'say_hi',
+      steps: {
+        say_hi: { onExecute: ({ input }) => complete({ output: `Hello ${String(input)}` }) },
+      },
+    }],
+    model,
+    store: new FlowStore(adapter),
+    interactions,
+  });
+
+  const res = await runtime.interact({ input: 'Marcus' });
+  assert.equal(res.output, 'Hello Marcus');
+  const entries = await interactions.list(res.sessionId);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].content, 'Marcus');
+  assert.equal(entries[1].content, 'Hello Marcus');
+
+  await runtime.deleteSession(res.sessionId);
+  assert.equal(await interactions.count(res.sessionId), 0);
 });
