@@ -12,6 +12,7 @@ export { Step, Flow } from './core/types.js';
 export { SubStep } from './core/substep.js';
 export { next, wait, complete, fail, delegate, restart } from './core/transitions.js';
 export type { NextOptions, WaitOptions, CompleteOptions, FailOptions, DelegateOptions } from './core/transitions.js';
+export type { SensitiveEscapeOptions } from './core/escape.js';
 export { StoreAdapter } from './storage/adapter.js';
 export { FileStoreAdapter } from './storage/file-store-adapter.js';
 export { RamStoreAdapter } from './storage/ram-store-adapter.js';

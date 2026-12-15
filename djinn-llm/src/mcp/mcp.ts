@@ -145,7 +145,7 @@ function parseDiscoveredAnnotations(value: unknown): ToolAnnotations | undefined
   return Object.keys(copy).length > 0 ? copy : undefined;
 }
 
-function buildHeaders(config: ValidatedMcpConfig, sessionId?: string): Headers {
+function buildHeaders(config: ValidatedMcpConfig, sessionId?: string, protocolVersion?: string): Headers {
   const headers = new Headers(config.headers);
   headers.set('Content-Type', 'application/json');
   if (!headers.has('Accept')) headers.set('Accept', 'application/json, text/event-stream');
@@ -154,6 +154,9 @@ function buildHeaders(config: ValidatedMcpConfig, sessionId?: string): Headers {
   }
   if (sessionId && !headers.has('mcp-session-id')) {
     headers.set('mcp-session-id', sessionId);
+  }
+  if (protocolVersion && !headers.has('MCP-Protocol-Version')) {
+    headers.set('MCP-Protocol-Version', protocolVersion);
   }
   return headers;
 }
@@ -254,15 +257,23 @@ export class Tool {
 export class Mcp {
   private readonly config: ValidatedMcpConfig;
   private sessionId: string | undefined;
+  private readonly protocolVersion: string | undefined;
   private readonly records = new Map<string, StoredMcpTool>();
   private readonly toolInstances = new Map<string, Tool>();
 
-  constructor(token: symbol, config: ValidatedMcpConfig, discovered: StoredMcpTool[], sessionId?: string) {
+  constructor(
+    token: symbol,
+    config: ValidatedMcpConfig,
+    discovered: StoredMcpTool[],
+    sessionId?: string,
+    protocolVersion?: string,
+  ) {
     if (token !== MCP_TOKEN) {
       throw new DjinnError('INVALID_MCP', 'Create an Mcp instance via await Mcp.provide(options)', 400);
     }
     this.config = config;
     this.sessionId = sessionId;
+    this.protocolVersion = protocolVersion;
     for (const record of discovered) {
       this.records.set(record.name, record);
       this.toolInstances.set(record.name, new Tool(TOOL_TOKEN, this, record));
@@ -276,11 +287,12 @@ export class Mcp {
     const seen = new Set<string>();
     let cursor: string | undefined;
     let sessionId: string | undefined;
+    let protocolVersion: string | undefined;
     let initialized = false;
 
     const sendDiscoveryRpc = async (method: string, params: Record<string, Json>, id?: string): Promise<Response> => {
       const signal = AbortSignal.timeout(config.timeoutMs);
-      const headers = buildHeaders(config, sessionId);
+      const headers = buildHeaders(config, sessionId, protocolVersion);
       const body = JSON.stringify({
         jsonrpc: '2.0',
         ...(id === undefined ? {} : { id }),
@@ -304,16 +316,21 @@ export class Mcp {
       initialized = true;
       const initId = randomUUID();
       const initRes = await sendDiscoveryRpc('initialize', {
-        protocolVersion: '2025-03-26',
+        protocolVersion: '2025-06-18',
         capabilities: {},
-        clientInfo: { name: '@djinn-ai/llm', version: '0.1.0' },
+        clientInfo: { name: '@djinn-ai/llm', version: '0.2.0' },
       }, initId);
       if (!initRes.ok) {
         await initRes.body?.cancel().catch(() => {});
         const statusCode = initRes.status === 429 ? 429 : initRes.status >= 500 ? 503 : 502;
         throw new DjinnError('MCP_DISCOVERY_FAILED', `MCP server returned HTTP ${initRes.status} during initialize`, statusCode);
       }
-      await parseRpcResponse(initRes, initId).catch(() => {});
+      const initParsed = await parseRpcResponse(initRes, initId).catch(() => undefined);
+      const initResult = isPlainObject(initParsed) && isPlainObject(initParsed.result) ? initParsed.result : undefined;
+      protocolVersion =
+        initResult && typeof initResult.protocolVersion === 'string' && initResult.protocolVersion.trim()
+          ? initResult.protocolVersion.trim()
+          : '2025-06-18';
       const notifyRes = await sendDiscoveryRpc('notifications/initialized', {});
       await notifyRes.body?.cancel().catch(() => {});
     };
@@ -399,7 +416,7 @@ export class Mcp {
       throw new DjinnError('MCP_DISCOVERY_FAILED', 'MCP tools/list pagination exceeded maximum page limit', 502);
     }
 
-    return new Mcp(MCP_TOKEN, config, discovered, sessionId);
+    return new Mcp(MCP_TOKEN, config, discovered, sessionId, protocolVersion);
   }
 
   has(name: string): boolean {
@@ -435,7 +452,7 @@ export class Mcp {
     if (!id) return;
     this.sessionId = undefined;
     try {
-      const headers = buildHeaders(this.config, id);
+      const headers = buildHeaders(this.config, id, this.protocolVersion);
       const signal = AbortSignal.timeout(this.config.timeoutMs);
       const res = await this.config.request(this.config.url, { method: 'DELETE', headers, redirect: 'error', signal });
       await res.body?.cancel().catch(() => {});
@@ -468,7 +485,7 @@ export class Mcp {
     const signal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal;
 
     const requestId = randomUUID();
-    const headers = buildHeaders(this.config, this.sessionId);
+    const headers = buildHeaders(this.config, this.sessionId, this.protocolVersion);
     const body = JSON.stringify({
       jsonrpc: '2.0',
       id: requestId,

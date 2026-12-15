@@ -283,4 +283,27 @@ test('selectFields and redactValue pure utilities handle nested objects and arra
     { id: 1, user: { name: 'A' }, apiKey: '[REDACTED]' },
     { id: 2, user: { name: 'B' }, apiKey: '[REDACTED]' },
   ]);
+
+  // Also redacts keys inside JSON-encoded string payloads (e.g. MCP content[].text)
+  const mcpPayload = {
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({ customerId: 'c-1', internalApiKey: 'sk_live_secret' }),
+      },
+      {
+        type: 'text',
+        text: JSON.stringify({ customerId: 'c-1', note: 'no secrets here' }),
+      },
+    ],
+    structuredContent: { customerId: 'c-1', internalApiKey: 'sk_live_secret' },
+  };
+  const redactedMcp = redactValue(mcpPayload, ['internalApiKey']);
+  assert.equal(JSON.stringify(redactedMcp).includes('sk_live_secret'), false);
+  assert.deepEqual(JSON.parse(redactedMcp.content[0].text), {
+    customerId: 'c-1',
+    internalApiKey: '[REDACTED]',
+  });
+  // Unmatched JSON strings remain untouched
+  assert.equal(redactedMcp.content[1].text, mcpPayload.content[1].text);
 });

@@ -79,6 +79,7 @@ export type {
   StepResult,
   NextOptions,
   WaitOptions,
+  SensitiveEscapeOptions,
   CompleteOptions,
   FailOptions,
   DelegateOptions,

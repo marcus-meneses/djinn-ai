@@ -36,6 +36,16 @@ export type {
   AgentSuspend,
   AgentResult,
 } from './agent.js';
+export type {
+  AgentPreModelContext,
+  AgentPreModelResult,
+  AgentPreToolUseContext,
+  AgentPreToolUseResult,
+  AgentPostToolUseContext,
+  AgentPostModelContext,
+  AgentPostModelResult,
+  AgentHooks,
+} from './hooks.js';
 export type { AgentSession } from './store.js';
 export type {
   MemoryEntry,

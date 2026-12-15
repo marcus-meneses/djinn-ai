@@ -15,6 +15,15 @@ import {
 } from '@djinn-ai/core';
 import { CodeTool, LlmModel, Toolbox, type ActMessage, type ModelAccess, type ToolCallResult } from '@djinn-ai/llm';
 import { AgentStore } from './store.js';
+import {
+  PostModelStreamGate,
+  resolveAgentHooks,
+  validateAgentHooks,
+  validateToolArgsOverride,
+  validateToolResultOverride,
+  type AgentHooks,
+  type ResolvedAgentHooks,
+} from './hooks.js';
 
 const DEFAULT_MAX_TURNS = 6;
 const MAX_ALLOWED_TURNS = 50;
@@ -70,7 +79,7 @@ export type AgentHistoryEntry =
   | { role: 'tool'; tool: string; args: Record<string, Json>; ok: false; error: { code: string; message: string }; callId?: string; thoughtSignature?: string }
   | { role: 'suspend'; tool: string; args: Record<string, Json> };
 
-export interface AgentOptions {
+export interface AgentOptions extends AgentHooks {
   /** Concrete LlmModel (OpenAIModel / GeminiModel) or step/substep context.model. */
   model: LlmModel | ModelAccess;
   /** Prebuilt Toolbox of permitted Mcp, LocalTool, CodeTool, or Tool instances. */
@@ -107,7 +116,7 @@ export interface AgentTurnEndContext {
   compact(nextHistory: readonly AgentHistoryEntry[]): void;
 }
 
-export interface AgentRunOptions {
+export interface AgentRunOptions extends AgentHooks {
   input: Json;
   /** Optional UUID session identifier when a `store` is configured. Auto-generated if omitted. */
   sessionId?: string;
@@ -419,6 +428,7 @@ export class StatelessAgent {
   private readonly maxTurns: number;
   private readonly maxToolResultBytes: number;
   private readonly stream: EventStream;
+  private readonly hooks: Partial<AgentHooks>;
   private readonly runScope = new AsyncLocalStorage<ActiveRunScope>();
 
   constructor(options: AgentOptions) {
@@ -449,6 +459,7 @@ export class StatelessAgent {
     if (options.stream !== undefined && !(options.stream instanceof EventStream)) {
       throw new DjinnError('INVALID_AGENT', 'Agent stream must be an EventStream instance', 400);
     }
+    validateAgentHooks(options, 'INVALID_AGENT');
     const defaultTools = options.defaultTools ?? createDefaultTools();
     this.model = options.model;
     this.toolbox = mergeToolboxes(options.toolbox, defaultTools);
@@ -458,6 +469,13 @@ export class StatelessAgent {
     this.maxTurns = validateMaxTurns(options.maxTurns, DEFAULT_MAX_TURNS);
     this.maxToolResultBytes = validateMaxToolResultBytes(options.maxToolResultBytes);
     this.stream = options.stream ?? new EventStream();
+    this.hooks = {
+      ...(options.preModel !== undefined ? { preModel: options.preModel } : {}),
+      ...(options.preToolUse !== undefined ? { preToolUse: options.preToolUse } : {}),
+      ...(options.postToolUse !== undefined ? { postToolUse: options.postToolUse } : {}),
+      ...(options.postModel !== undefined ? { postModel: options.postModel } : {}),
+      ...(options.streamWindowChars !== undefined ? { streamWindowChars: options.streamWindowChars } : {}),
+    };
   }
 
   on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;
@@ -532,8 +550,10 @@ export class StatelessAgent {
     if (options.onTurnEnd !== undefined && typeof options.onTurnEnd !== 'function') {
       throw new DjinnError('INVALID_AGENT_RUN', 'Agent onTurnEnd must be a function', 400);
     }
+    validateAgentHooks(options, 'INVALID_AGENT_RUN');
     assertJson(options.input);
     const limit = validateMaxTurns(options.maxTurns, this.maxTurns);
+    const hooks = resolveAgentHooks(this.hooks, options);
 
     if (this.store) {
       if (options.history !== undefined) {
@@ -548,6 +568,7 @@ export class StatelessAgent {
       return store.exclusive(sessionId, async () => {
         const existing = await store.load(sessionId);
         const priorHistory = existing ? validateHistory(existing.history) : [];
+        let effectiveInput: Json = options.input;
         const result = await this.executeLoop(
           options.input,
           priorHistory,
@@ -555,6 +576,8 @@ export class StatelessAgent {
           options.signal,
           options.onEvent,
           options.onTurnEnd,
+          hooks,
+          input => { effectiveInput = input; },
           sessionId,
         );
         const nextHistory = result.ok ? result.value.history : result.history;
@@ -564,7 +587,7 @@ export class StatelessAgent {
           history: structuredClone(nextHistory),
           updatedAt: new Date().toISOString(),
         });
-        await this.recordInteraction(sessionId, options.input, result);
+        await this.recordInteraction(sessionId, effectiveInput, result);
         return result;
       });
     }
@@ -576,6 +599,7 @@ export class StatelessAgent {
       }
       validateId(sessionId);
       const priorHistory = validateHistory(options.history);
+      let effectiveInput: Json = options.input;
       const result = await this.executeLoop(
         options.input,
         priorHistory,
@@ -583,9 +607,11 @@ export class StatelessAgent {
         options.signal,
         options.onEvent,
         options.onTurnEnd,
+        hooks,
+        input => { effectiveInput = input; },
         sessionId,
       );
-      await this.recordInteraction(sessionId, options.input, result);
+      await this.recordInteraction(sessionId, effectiveInput, result);
       return result;
     }
 
@@ -600,6 +626,7 @@ export class StatelessAgent {
       options.signal,
       options.onEvent,
       options.onTurnEnd,
+      hooks,
     );
   }
 
@@ -610,9 +637,11 @@ export class StatelessAgent {
     signal: AbortSignal | undefined,
     onEvent: StreamHandler | undefined,
     onTurnEnd: ((ctx: AgentTurnEndContext) => void | Promise<void>) | undefined,
+    hooks: ResolvedAgentHooks,
+    onEffectiveInput?: (input: Json) => void,
     sessionId?: string,
   ): Promise<AgentResult> {
-    const baseInput = structuredClone(rawInput);
+    let baseInput = structuredClone(rawInput);
     const trace: AgentTraceStep[] = [];
     const sidField = sessionId ? { sessionId } : {};
     let totalUsage: ModelUsage | undefined;
@@ -668,26 +697,94 @@ export class StatelessAgent {
           };
         }
 
+        let turnToolbox = this.toolbox;
+        let turnInput = baseInput;
+        let turnInstructions = buildTurnInstructions(this.instructions, turnToolbox.has('clarify'));
+
+        if (hooks.preModel) {
+          const preRes = await hooks.preModel({
+            turn,
+            instructions: turnInstructions,
+            input: structuredClone(turnInput),
+            toolbox: turnToolbox,
+            history: structuredClone(workingHistory),
+            ...sidField,
+          });
+          if (preRes && preRes.allow === false) {
+            return {
+              ok: false,
+              problem: {
+                code: 'AGENT_BLOCKED_PRE_MODEL',
+                message: preRes.reason,
+                statusCode: 403,
+                retryable: false,
+              },
+              turns: turn,
+              trace: structuredClone(trace),
+              history: structuredClone(workingHistory),
+              ...sidField,
+              ...(totalUsage ? { usage: totalUsage } : {}),
+            };
+          }
+          if (preRes && preRes.toolbox !== undefined) {
+            if (!(preRes.toolbox instanceof Toolbox)) {
+              throw new DjinnError('INVALID_HOOK_RESULT', 'preModel toolbox override must be a Toolbox instance', 400);
+            }
+            turnToolbox = preRes.toolbox;
+            if (preRes.instructions === undefined) {
+              turnInstructions = buildTurnInstructions(this.instructions, turnToolbox.has('clarify'));
+            }
+          }
+          if (preRes && preRes.instructions !== undefined) {
+            if (typeof preRes.instructions !== 'string' || !preRes.instructions.trim()) {
+              throw new DjinnError('INVALID_HOOK_RESULT', 'preModel instructions override must be a nonempty string', 400);
+            }
+            turnInstructions = preRes.instructions.trim();
+          }
+          if (preRes && preRes.input !== undefined) {
+            assertJson(preRes.input);
+            turnInput = structuredClone(preRes.input);
+            if (!userInputAppended) {
+              baseInput = turnInput;
+              onEffectiveInput?.(structuredClone(turnInput));
+            }
+          }
+        }
+
         if (!userInputAppended) {
-          workingHistory.push({ role: 'user', content: structuredClone(baseInput) });
+          workingHistory.push({ role: 'user', content: structuredClone(turnInput) });
           userInputAppended = true;
         }
 
         this.stream.emit({ type: 'agent.turn.start', turn });
         const actMessages = buildActMessages(workingHistory, compacted);
-        const turnInstructions = buildTurnInstructions(this.instructions, this.toolbox.has('clarify'));
         const streamText = this.stream.hasTextListener;
+        const streamGate = streamText && hooks.postModel
+          ? new PostModelStreamGate({
+              hook: hooks.postModel,
+              windowChars: hooks.streamWindowChars,
+              turn,
+              ...sidField,
+              emitDelta: text => {
+                this.stream.emit({ type: 'text.delta', text });
+              },
+            })
+          : null;
         let streamedThisTurn = false;
         const action = await this.model.act({
           instructions: turnInstructions,
-          input: baseInput,
-          toolbox: this.toolbox,
+          input: turnInput,
+          toolbox: turnToolbox,
           ...(actMessages ? { messages: actMessages } : {}),
           ...(streamText
             ? {
                 onDelta: text => {
-                  streamedThisTurn = true;
-                  this.stream.emit({ type: 'text.delta', text });
+                  if (streamGate) {
+                    streamGate.push(text);
+                  } else {
+                    streamedThisTurn = true;
+                    this.stream.emit({ type: 'text.delta', text });
+                  }
                 },
               }
             : {}),
@@ -712,17 +809,66 @@ export class StatelessAgent {
         }
 
         if (action.value.type === 'answer') {
-          if (streamText && !streamedThisTurn) {
+          let finalContent = action.value.content;
+          if (streamGate) {
+            const gateRes = await streamGate.finalize(action.value.content);
+            if (!gateRes.allow) {
+              this.stream.emit({ type: 'agent.turn.end', turn });
+              return {
+                ok: false,
+                problem: {
+                  code: 'AGENT_BLOCKED_POST_MODEL',
+                  message: gateRes.reason,
+                  statusCode: 403,
+                  retryable: false,
+                },
+                turns: turn,
+                trace: structuredClone(trace),
+                history: structuredClone(workingHistory),
+                ...sidField,
+                ...(totalUsage ? { usage: totalUsage } : {}),
+              };
+            }
+            finalContent = gateRes.content;
+          } else if (hooks.postModel) {
+            const postRes = await hooks.postModel({
+              content: action.value.content,
+              done: true,
+              streaming: false,
+              turn,
+              ...sidField,
+            });
+            if (postRes && postRes.allow === false) {
+              this.stream.emit({ type: 'agent.turn.end', turn });
+              return {
+                ok: false,
+                problem: {
+                  code: 'AGENT_BLOCKED_POST_MODEL',
+                  message: postRes.reason,
+                  statusCode: 403,
+                  retryable: false,
+                },
+                turns: turn,
+                trace: structuredClone(trace),
+                history: structuredClone(workingHistory),
+                ...sidField,
+                ...(totalUsage ? { usage: totalUsage } : {}),
+              };
+            }
+            if (postRes && typeof postRes.content === 'string') {
+              finalContent = postRes.content;
+            }
+          } else if (streamText && !streamedThisTurn) {
             this.stream.emit({ type: 'text.delta', text: action.value.content });
           }
-          workingHistory.push({ role: 'assistant', content: action.value.content });
+          workingHistory.push({ role: 'assistant', content: finalContent });
           this.stream.emit({ type: 'agent.turn.end', turn });
           await applyTurnEndCallback(turn);
           return {
             ok: true,
             status: 'completed',
             value: {
-              content: action.value.content,
+              content: finalContent,
               turns: turn,
               trace: structuredClone(trace),
               history: structuredClone(workingHistory),
@@ -733,7 +879,7 @@ export class StatelessAgent {
         }
 
         const { name, args, callId, thoughtSignature } = action.value;
-        const targetTool = this.toolbox.get(name);
+        const targetTool = turnToolbox.get(name);
         if ('suspend' in targetTool && targetTool.suspend === true) {
           const clonedArgs = structuredClone(args);
           workingHistory.push({ role: 'suspend', tool: name, args: clonedArgs });
@@ -756,14 +902,55 @@ export class StatelessAgent {
 
         this.stream.emit({ type: 'agent.tool.start', turn, tool: name, args: structuredClone(args) });
         const toolStarted = Date.now();
-        const callResult = await this.toolbox.call(name, args, signal ? { signal } : {});
-        this.stream.emit({ type: 'agent.tool.end', turn, tool: name, ok: callResult.ok, durationMs: Date.now() - toolStarted });
+        let callResult: ToolCallResult;
+        let blockedByPreTool = false;
+        let execArgs = args;
+        if (hooks.preToolUse) {
+          const preToolRes = await hooks.preToolUse({
+            turn,
+            tool: name,
+            args: structuredClone(args),
+            ...(callId ? { callId } : {}),
+            ...sidField,
+          });
+          if (preToolRes && preToolRes.allow === false) {
+            blockedByPreTool = true;
+            callResult = {
+              ok: false,
+              problem: {
+                code: 'TOOL_BLOCKED',
+                message: preToolRes.reason,
+                statusCode: 403,
+                retryable: false,
+              },
+            };
+          } else if (preToolRes && preToolRes.args !== undefined) {
+            execArgs = validateToolArgsOverride(preToolRes.args);
+          }
+        }
+        if (!blockedByPreTool) {
+          callResult = await turnToolbox.call(name, execArgs, signal ? { signal } : {});
+          if (hooks.postToolUse) {
+            const postToolRes = await hooks.postToolUse({
+              turn,
+              tool: name,
+              args: structuredClone(args),
+              result: structuredClone(callResult),
+              ...(callId ? { callId } : {}),
+              ...sidField,
+            });
+            if (postToolRes !== undefined) {
+              callResult = validateToolResultOverride(postToolRes);
+            }
+          }
+        }
+        this.stream.emit({ type: 'agent.tool.end', turn, tool: name, ok: callResult!.ok, durationMs: Date.now() - toolStarted });
 
         const step: AgentTraceStep = {
           turn,
           tool: name,
           args: structuredClone(args),
-          result: structuredClone(callResult),
+          result: structuredClone(callResult!),
           ...(callId ? { callId } : {}),
           ...(thoughtSignature ? { thoughtSignature } : {}),
         };

@@ -15,13 +15,15 @@ import {
 
 const DEFAULT_NAME = 'djinn-mcp-server';
 const DEFAULT_VERSION = '0.1.0';
-const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
+const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
+const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2025-03-26', '2025-06-18']);
 const DEFAULT_MAX_BODY_BYTES = 1_048_576; // 1 MiB
 const DEFAULT_CORS_ALLOW_HEADERS = [
   'content-type',
   'authorization',
   'accept',
   'mcp-session-id',
+  'mcp-protocol-version',
 ] as const;
 
 export interface McpCorsOptions {
@@ -550,6 +552,10 @@ export class McpServer {
       this.buildHeaders({ 'content-type': 'application/json; charset=utf-8', ...extra });
 
     if (rpc.method === 'initialize') {
+      const requestedVersion =
+        typeof rpc.params?.protocolVersion === 'string' && SUPPORTED_PROTOCOL_VERSIONS.has(rpc.params.protocolVersion.trim())
+          ? rpc.params.protocolVersion.trim()
+          : this.protocolVersion;
       const extraHeaders: Record<string, string> = {};
       if (this.requireSession) {
         const newSessionId = randomUUID();
@@ -561,7 +567,7 @@ export class McpServer {
         status: 200,
         headers: jsonHeaders(extraHeaders),
         body: rpcResult(id, {
-          protocolVersion: this.protocolVersion,
+          protocolVersion: requestedVersion,
           capabilities: { tools: {} },
           serverInfo: {
             name: this.name,

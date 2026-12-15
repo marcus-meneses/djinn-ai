@@ -6,6 +6,7 @@ import type { State, StateData, StateSchemaRecord } from './state.js';
 import type { FlowStore } from '../storage/flow-store.js';
 import type { InteractionStore } from '../storage/interaction-store.js';
 import type { EventStream, StreamEvent, StreamHandler } from './stream.js';
+import type { SensitiveEscapeOptions } from './escape.js';
 import {
   complete,
   delegate,
@@ -80,7 +81,7 @@ export type RuntimeAdapterFactory<
 export type StepResult =
   | { type: 'next'; step?: string; result?: Json; output?: Json }
   | { type: 'wait'; resume: string; instructions: string; sensitive?: false; result?: Json; output?: Json }
-  | { type: 'wait'; resume: string; sensitive: true; instructions?: string; result?: Json; output?: Json }
+  | { type: 'wait'; resume: string; sensitive: true; instructions?: string; escapeOn?: SensitiveEscapeOptions; result?: Json; output?: Json }
   | { type: 'complete'; result?: Json; output?: Json }
   | { type: 'fail'; result?: Json; output?: Json }
   | { type: 'delegate'; flow?: string; step?: string; next: string; input?: Json; result?: Json; output?: Json };
