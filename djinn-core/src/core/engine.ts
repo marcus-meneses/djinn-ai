@@ -32,6 +32,7 @@ import type {
   StepResult,
 } from './types.js';
 import { DjinnError } from './errors.js';
+import { matchesSensitiveEscape } from './escape.js';
 import { FlowStore } from '../storage/flow-store.js';
 import { InteractionStore } from '../storage/interaction-store.js';
 import { assertJson, validateFlowSession, validateId } from './validation.js';
@@ -175,21 +176,26 @@ export class DjinnEngine<
       const resumedCompensation = session.phase === 'compensation';
       const lastTransition = session.active?.history.at(-1)?.transition;
       const isSensitiveWait = !resumedCompensation && session.status === 'waiting' && lastTransition?.type === 'wait' && lastTransition.sensitive === true;
-      session.input = isSensitiveWait ? '[redacted]' : structuredClone(request.input);
+      const escapedSensitive = isSensitiveWait && matchesSensitiveEscape(request.input, lastTransition.escapeOn);
+      const shieldSensitive = isSensitiveWait && !escapedSensitive;
+      session.input = shieldSensitive ? '[redacted]' : structuredClone(request.input);
       session.token = null;
       session.status = 'processing';
-      session.phase = resumedCompensation ? 'compensation' : isSensitiveWait ? 'execution' : 'selection';
+      session.phase = resumedCompensation ? 'compensation' : shieldSensitive ? 'execution' : 'selection';
       session.output = null;
       session.error = null;
       session.lastInteraction = { outcome: 'executed', error: null };
       // No model call or side effect occurs until consumption has been persisted.
       await this.save(session);
       this.logs.emit('info', request.token ? 'token.consumed' : 'session.created', { generation: session.generation });
-      if (isSensitiveWait) {
+      if (shieldSensitive) {
         this.logs.emit('info', 'flow.selected', { selectedFlow: null, activeFlow: session.active?.flow ?? null, sensitive: true });
         this.stream.emit({ type: 'flow.selected', flow: session.active?.flow ?? null, decision: 'continue' });
         await this.runSteps(session, undefined, request.input);
         return this.issue(session, true, '[redacted]', true);
+      }
+      if (escapedSensitive) {
+        this.logs.emit('info', 'sensitive.escaped', { activeFlow: session.active?.flow ?? null });
       }
       if (!resumedCompensation && !await this.select(session)) return this.issue(session, true, request.input);
       await this.runSteps(session);

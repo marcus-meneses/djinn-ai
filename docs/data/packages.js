@@ -83,7 +83,7 @@ Flow.restart();</code></pre>
 }
 
 Step.next(opts?: { step?: string; result?: Json; output?: Json });
-Step.wait(opts: { resume: string; instructions: string; output?: Json; result?: Json; sensitive?: boolean });</code></pre>
+Step.wait(opts: { resume: string; instructions: string; output?: Json; result?: Json; sensitive?: false } | { resume: string; sensitive: true; instructions?: string; escapeOn?: { keywords?: readonly string[]; patterns?: readonly string[] }; output?: Json; result?: Json });</code></pre>
     </div>
   </div>
 
@@ -459,15 +459,15 @@ class DecisionError extends DjinnError {
     <p><code>new Agent(options)</code> returns a <code>StatefulAgent</code> by default (retains history and active <code>sessionId</code>) or a concurrency-safe <code>StatelessAgent</code> when <code>stateless: true</code>. Exposes <code>Agent.defaultTools</code> (built-in suspendable <code>clarify</code> and <code>confirm</code> tools).</p>
     <div class="code-wrap">
       <div class="code-header"><span>Stub — Agent, StatefulAgent &amp; StatelessAgent</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">const stateful = new Agent({ model, toolbox, instructions, store? });                  // =&gt; StatefulAgent
-const stateless = new Agent({ model, toolbox, instructions, store?, stateless: true }); // =&gt; StatelessAgent
+      <pre><code class="lang-ts">const stateful = new Agent({ model, toolbox, instructions, store?, preModel?, preToolUse?, postToolUse?, postModel?, streamWindowChars? }); // =&gt; StatefulAgent
+const stateless = new Agent({ model, toolbox, instructions, store?, stateless: true, preModel?, preToolUse?, postToolUse?, postModel? });  // =&gt; StatelessAgent
 
 // Built-in suspendable tools (Toolbox instance):
 Agent.defaultTools;                          // clarify + confirm
 Agent.defaultTools.disable(['confirm']);     // clarify only
 
 // Shared methods:
-await agent.run({ input, sessionId?, history?, signal?, maxTurns?, onEvent? });
+await agent.run({ input, sessionId?, history?, signal?, maxTurns?, onEvent?, onTurnEnd?, preModel?, preToolUse?, postToolUse?, postModel? });
 await agent.deleteSession(sessionId?);       // lock-safe store deletion
 agent.on(type, handler);
 // StatefulAgent also provides: agent.history, agent.sessionId, agent.reset()</code></pre>

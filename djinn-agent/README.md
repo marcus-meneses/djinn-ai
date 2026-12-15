@@ -16,6 +16,11 @@ Bounded multi-turn tool-calling agent runner built on `@djinn-ai/core` and `@dji
   - `agent.run({ input, sessionId? })` auto-generates a `sessionId` when omitted and returns it on every result so multi-user Express/HTTP servers can resume sessions across requests without manual history plumbing.
 - **Live streaming via `.on()`:** Register `agent.on('agent.tool.start', ...)`, `agent.on('agent.tool.end', ...)`, `agent.on('agent.context.compacted', ...)`, and `agent.on('text.delta', ...)` once, then call `await agent.run({ input })` normally. Real SSE token streaming is used only when a `'text.delta'` or `'*'` listener is attached.
 - **Explicit context compaction (opt-in, zero magic):** Call `agent.compact(nextHistory)` on either `StatefulAgent` or `StatelessAgent` (including from inside a custom `CodeTool` handler while inspecting `agent.history` — scoped per request via `AsyncLocalStorage` so concurrent runs stay isolated), or pass `onTurnEnd: ({ history, turn, compact }) => ...` to `run()`. Mid-turn calls are staged and applied at the turn boundary after all `tool_result` entries are appended, validated against empty/orphaned tool results, persisted to `AgentStore`, and announced via `agent.context.compacted`.
+- **Lifecycle security hooks (opt-in):** Configure `preModel`, `preToolUse`, `postToolUse`, and `postModel` on `new Agent({ ... })` or override per `agent.run({ ... })`:
+  - `preModel` — inspect, deny (`AGENT_BLOCKED_PRE_MODEL`), redact input/instructions, or narrow the turn's `Toolbox` before `model.act()`.
+  - `preToolUse` — inspect, deny (`TOOL_BLOCKED` sent back to the model), or override execution `args` without leaking overrides into `trace` / `AgentStore`.
+  - `postToolUse` — inspect, redact (e.g. with `redactValue()`), or transform `ToolCallResult` before it enters history or the next model turn.
+  - `postModel` — unified output gate with 3 automatic modes: optimistic raw `text.delta` when streaming without `postModel`, full-output check when not streaming, and a sliding-window buffer (`streamWindowChars`, default `120`) when streaming with `postModel`.
 
 ## Usage
 

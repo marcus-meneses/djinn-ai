@@ -76,7 +76,7 @@ test('McpServer.handle() implements JSON-RPC 2.0 Streamable HTTP methods', async
     jsonrpc: '2.0',
     id: 1,
     result: {
-      protocolVersion: '2025-03-26',
+      protocolVersion: '2025-06-18',
       capabilities: { tools: {} },
       serverInfo: { name: 'weather-mcp', version: '1.2.3' },
     },
@@ -386,4 +386,39 @@ test('McpServer forwards AbortSignal into tool handlers', async () => {
   assert.equal(observedAbort, true);
   assert.equal(res.status, 200);
   assert.equal(res.body.result.isError, true);
+});
+
+test('McpServer negotiates protocolVersion (2025-06-18 default, 2025-03-26 compat) and allows mcp-protocol-version in CORS', async () => {
+  const mcpServer = new McpServer({
+    toolbox: createSampleToolbox(),
+    cors: { origin: '*' },
+  });
+
+  const preflight = await mcpServer.handle({ method: 'OPTIONS', headers: {} });
+  assert.equal(preflight.status, 204);
+  assert.ok(preflight.headers['access-control-allow-headers'].includes('mcp-protocol-version'));
+
+  const defaultInit = await mcpServer.handle({
+    method: 'POST',
+    headers: {},
+    body: { jsonrpc: '2.0', id: 1, method: 'initialize' },
+  });
+  assert.equal(defaultInit.status, 200);
+  assert.equal(defaultInit.body.result.protocolVersion, '2025-06-18');
+
+  const compatInit = await mcpServer.handle({
+    method: 'POST',
+    headers: {},
+    body: { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2025-03-26' } },
+  });
+  assert.equal(compatInit.status, 200);
+  assert.equal(compatInit.body.result.protocolVersion, '2025-03-26');
+
+  const unknownInit = await mcpServer.handle({
+    method: 'POST',
+    headers: {},
+    body: { jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2099-01-01' } },
+  });
+  assert.equal(unknownInit.status, 200);
+  assert.equal(unknownInit.body.result.protocolVersion, '2025-06-18');
 });

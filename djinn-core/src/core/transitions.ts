@@ -1,4 +1,6 @@
 import type { Json, StepResult } from './types.js';
+import { DjinnError } from './errors.js';
+import { validateSensitiveEscape, type SensitiveEscapeOptions } from './escape.js';
 
 export interface NextOptions {
   /** Target step ID; omit to advance to the next step defined in `flow.steps`. */
@@ -21,6 +23,8 @@ export type WaitOptions =
       /** When true, bypasses the router on the next turn and redacts user input from conversation memory and persisted snapshots. */
       sensitive: true;
       instructions?: string;
+      /** Optional declarative escape criteria that suspend sensitive shielding for a turn and route matching input normally. */
+      escapeOn?: SensitiveEscapeOptions;
       result?: Json;
       output?: Json;
     };
@@ -61,14 +65,19 @@ export function next(options: NextOptions = {}): Extract<StepResult, { type: 'ne
 /** Pauses the current flow and waits for the next user turn at `resume`. */
 export function wait(options: WaitOptions): Extract<StepResult, { type: 'wait' }> {
   if (options.sensitive === true) {
+    const escapeOn = options.escapeOn !== undefined ? validateSensitiveEscape(options.escapeOn) : undefined;
     return {
       type: 'wait',
       resume: options.resume,
       sensitive: true,
       ...(options.instructions !== undefined ? { instructions: options.instructions } : {}),
+      ...(escapeOn !== undefined ? { escapeOn } : {}),
       ...(options.result !== undefined ? { result: options.result } : {}),
       ...(options.output !== undefined ? { output: options.output } : {}),
     };
+  }
+  if ('escapeOn' in options && (options as Record<string, unknown>).escapeOn !== undefined) {
+    throw new DjinnError('INVALID_TRANSITION', 'escapeOn is only supported on sensitive wait transitions', 400);
   }
   return {
     type: 'wait',

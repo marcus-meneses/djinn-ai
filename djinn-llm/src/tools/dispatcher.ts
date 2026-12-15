@@ -291,17 +291,40 @@ export function redactValue(
       ? keys
       : new Set(Array.from(keys, k => normalizeKey(k)).filter(Boolean));
 
-  const walk = (node: Json): Json => {
+  const walk = (node: Json, markChanged?: () => void): Json => {
+    if (typeof node === 'string') {
+      const trimmed = node.trim();
+      if (
+        (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+        (trimmed.startsWith('[') && trimmed.endsWith(']'))
+      ) {
+        try {
+          const parsed = JSON.parse(trimmed) as Json;
+          if (parsed && typeof parsed === 'object') {
+            let embeddedChanged = false;
+            const redacted = walk(parsed, () => { embeddedChanged = true; });
+            if (embeddedChanged) {
+              markChanged?.();
+              return JSON.stringify(redacted);
+            }
+          }
+        } catch {
+          // Not valid JSON; leave original string untouched.
+        }
+      }
+      return node;
+    }
     if (Array.isArray(node)) {
-      return node.map(item => walk(item));
+      return node.map(item => walk(item, markChanged));
     }
     if (!isPlainObject(node)) return node;
     const out: Record<string, Json> = {};
     for (const [k, v] of Object.entries(node)) {
       if (normalizedSet.has(normalizeKey(k))) {
         out[k] = replacement;
+        markChanged?.();
       } else {
-        out[k] = walk(v as Json);
+        out[k] = walk(v as Json, markChanged);
       }
     }
     return out;

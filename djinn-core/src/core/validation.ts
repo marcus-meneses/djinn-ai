@@ -1,5 +1,6 @@
 import type { FlowSession } from './types.js';
 import { DjinnError } from './errors.js';
+import { isValidSensitiveEscape } from './escape.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function validateId(id: string): void {
@@ -66,7 +67,8 @@ export function validOutcome(value: unknown): boolean {
     (r.type === 'wait' &&
       typeof r.resume === 'string' &&
       (r.instructions === undefined || typeof r.instructions === 'string') &&
-      (r.sensitive === undefined || typeof r.sensitive === 'boolean')) ||
+      (r.sensitive === undefined || typeof r.sensitive === 'boolean') &&
+      (r.escapeOn === undefined || (r.sensitive === true && isValidSensitiveEscape(r.escapeOn)))) ||
     (r.type === 'delegate' &&
       typeof r.next === 'string' &&
       (r.flow === undefined || typeof r.flow === 'string') &&

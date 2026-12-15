@@ -242,3 +242,55 @@ test('Mcp supports Streamable HTTP (Accept: application/json, text/event-stream,
     { method: 'DELETE', sessionId: 'sess-42' },
   ]);
 });
+
+test('Mcp.provide negotiates MCP-Protocol-Version 2025-06-18 and sends header on post-initialize requests', async () => {
+  const seen = [];
+  let advertisedVersion = null;
+
+  const mcp = await Mcp.provide({
+    url: 'https://mcp.example.com/v2',
+    fetch: async (_url, init) => {
+      const protocolHeader = init.headers.get('MCP-Protocol-Version');
+      if (init.method === 'DELETE') {
+        seen.push({ method: 'DELETE', protocolHeader });
+        return new Response(null, { status: 204 });
+      }
+      const body = JSON.parse(init.body);
+      seen.push({ method: body.method, protocolHeader });
+      if (body.method === 'tools/list' && !init.headers.get('mcp-session-id')) {
+        return Response.json({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: 'Server not initialized' } }, { status: 400 });
+      }
+      if (body.method === 'initialize') {
+        advertisedVersion = body.params?.protocolVersion ?? null;
+        return Response.json(
+          { jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} } } },
+          { headers: { 'mcp-session-id': 'sess-2025' } },
+        );
+      }
+      if (body.method === 'notifications/initialized') {
+        return new Response(null, { status: 202 });
+      }
+      if (body.method === 'tools/list') {
+        return Response.json({ jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 'ping', description: 'Ping' }] } });
+      }
+      if (body.method === 'tools/call') {
+        return Response.json({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'pong' }] } });
+      }
+      throw new Error(`Unexpected method ${body.method}`);
+    },
+  });
+
+  assert.equal(advertisedVersion, '2025-06-18');
+  const res = await mcp.call('ping', {});
+  assert.equal(res.ok, true);
+  await mcp.close();
+
+  assert.deepEqual(seen, [
+    { method: 'tools/list', protocolHeader: null },
+    { method: 'initialize', protocolHeader: null },
+    { method: 'notifications/initialized', protocolHeader: '2025-06-18' },
+    { method: 'tools/list', protocolHeader: '2025-06-18' },
+    { method: 'tools/call', protocolHeader: '2025-06-18' },
+    { method: 'DELETE', protocolHeader: '2025-06-18' },
+  ]);
+});
