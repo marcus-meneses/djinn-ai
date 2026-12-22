@@ -1,6 +1,13 @@
 export { DjinnLlm } from './djinn-llm.js';
 export { LlmModel, OpenAIModel, GeminiModel, AnthropicModel, ModelError } from './model/client.js';
 export { Mcp, Tool } from './mcp/mcp.js';
+export {
+  discoverMcpOAuth,
+  registerMcpOAuthClient,
+  createMcpAuthUrl,
+  exchangeMcpOAuthCode,
+  refreshMcpOAuthToken,
+} from './mcp/oauth.js';
 export { LocalTool } from './tools/local-tool.js';
 export { CodeTool } from './tools/code-tool.js';
 export { Toolbox } from './tools/toolbox.js';
@@ -41,9 +48,15 @@ export {
   delegate,
   restart,
   EventStream,
+  runWithScope,
+  getSignal,
+  getLocals,
+  getRemainingMs,
 } from '@djinn-ai/core';
 export type {
   LlmModelOptions,
+  AnthropicModelOptions,
+  LlmInteraction,
   ModelRateLimit,
   ModelAccess,
   ModelResponse,
@@ -65,7 +78,18 @@ export type {
   Execution,
   DjinnLlmOptions,
 } from './types.js';
-export type { McpOptions } from './mcp/mcp.js';
+export type { McpApiKey, McpOptions } from './mcp/mcp.js';
+export type {
+  McpOAuthDiscoveryOptions,
+  McpOAuthMetadata,
+  McpOAuthRegisterOptions,
+  McpOAuthClientRegistration,
+  McpOAuthAuthUrlOptions,
+  McpOAuthAuthUrlResult,
+  McpOAuthExchangeOptions,
+  McpOAuthRefreshOptions,
+  McpOAuthTokenResponse,
+} from './mcp/oauth.js';
 export type { LocalToolOptions, LocalToolRegistration } from './tools/local-tool.js';
 export type { CodeToolOptions, CodeToolRegistration, CodeToolHandler, CodeToolContext } from './tools/code-tool.js';
 export type { ToolboxEntry, RegisteredTool } from './tools/toolbox.js';
@@ -80,6 +104,8 @@ export type {
   NextOptions,
   WaitOptions,
   SensitiveEscapeOptions,
+  RunLocals,
+  RunScopeOptions,
   CompleteOptions,
   FailOptions,
   DelegateOptions,

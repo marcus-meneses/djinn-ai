@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { assertJson, DjinnError, type Json } from '@djinn-ai/core';
+import { assertJson, DjinnError, getSignal, type Json } from '@djinn-ai/core';
 import type { ValidateFunction } from 'ajv';
 import { responseContract } from '../model/response.js';
 import type {
@@ -19,9 +19,12 @@ const ANNOTATION_KEYS = new Set(['readOnlyHint', 'destructiveHint', 'idempotentH
 const MCP_TOKEN = Symbol('djinn.mcp');
 const TOOL_TOKEN = Symbol('djinn.mcpTool');
 
+export type McpApiKey = string | (() => string | Promise<string>);
+
 export interface McpOptions {
   url: string;
-  apiKey?: string;
+  /** Static Bearer API key or async/sync provider function called before each request (e.g. for rotating OAuth tokens). */
+  apiKey?: McpApiKey;
   headers?: Record<string, string>;
   timeoutMs?: number;
   prefix?: string;
@@ -40,7 +43,7 @@ interface StoredMcpTool {
 
 interface ValidatedMcpConfig {
   url: string;
-  apiKey?: string;
+  apiKey?: McpApiKey;
   headers?: Record<string, string>;
   timeoutMs: number;
   prefix: string;
@@ -98,8 +101,12 @@ function validateConfig(options: McpOptions): ValidatedMcpConfig {
     throw new DjinnError('INVALID_MCP', 'MCP options must be an object', 400);
   }
   const url = validateUrl(options.url);
-  if (options.apiKey !== undefined && (typeof options.apiKey !== 'string' || !options.apiKey.trim())) {
-    throw new DjinnError('INVALID_MCP', 'MCP apiKey must be a nonempty string', 400);
+  if (
+    options.apiKey !== undefined &&
+    typeof options.apiKey !== 'function' &&
+    (typeof options.apiKey !== 'string' || !options.apiKey.trim())
+  ) {
+    throw new DjinnError('INVALID_MCP', 'MCP apiKey must be a nonempty string or a function returning a token', 400);
   }
   const headers = validateHeaders(options.headers);
   if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > MAX_TIMEOUT_MS)) {
@@ -145,12 +152,16 @@ function parseDiscoveredAnnotations(value: unknown): ToolAnnotations | undefined
   return Object.keys(copy).length > 0 ? copy : undefined;
 }
 
-function buildHeaders(config: ValidatedMcpConfig, sessionId?: string, protocolVersion?: string): Headers {
+async function buildHeaders(config: ValidatedMcpConfig, sessionId?: string, protocolVersion?: string): Promise<Headers> {
   const headers = new Headers(config.headers);
   headers.set('Content-Type', 'application/json');
   if (!headers.has('Accept')) headers.set('Accept', 'application/json, text/event-stream');
-  if (config.apiKey && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${config.apiKey}`);
+  if (config.apiKey !== undefined && !headers.has('Authorization')) {
+    const resolved = typeof config.apiKey === 'function' ? await config.apiKey() : config.apiKey;
+    if (typeof resolved !== 'string' || !resolved.trim()) {
+      throw new DjinnError('MCP_AUTH_ERROR', 'MCP apiKey provider returned an empty or invalid token', 401);
+    }
+    headers.set('Authorization', `Bearer ${resolved}`);
   }
   if (sessionId && !headers.has('mcp-session-id')) {
     headers.set('mcp-session-id', sessionId);
@@ -291,8 +302,9 @@ export class Mcp {
     let initialized = false;
 
     const sendDiscoveryRpc = async (method: string, params: Record<string, Json>, id?: string): Promise<Response> => {
-      const signal = AbortSignal.timeout(config.timeoutMs);
-      const headers = buildHeaders(config, sessionId, protocolVersion);
+      const timeoutSignal = AbortSignal.timeout(config.timeoutMs);
+      const signal = AbortSignal.any([getSignal(), timeoutSignal]);
+      const headers = await buildHeaders(config, sessionId, protocolVersion);
       const body = JSON.stringify({
         jsonrpc: '2.0',
         ...(id === undefined ? {} : { id }),
@@ -452,7 +464,7 @@ export class Mcp {
     if (!id) return;
     this.sessionId = undefined;
     try {
-      const headers = buildHeaders(this.config, id, this.protocolVersion);
+      const headers = await buildHeaders(this.config, id, this.protocolVersion);
       const signal = AbortSignal.timeout(this.config.timeoutMs);
       const res = await this.config.request(this.config.url, { method: 'DELETE', headers, redirect: 'error', signal });
       await res.body?.cancel().catch(() => {});
@@ -477,15 +489,16 @@ export class Mcp {
       throw new DjinnError('INVALID_TOOL_ARGUMENTS', `Arguments did not match inputSchema for MCP tool "${name}"`, 400);
     }
 
-    const callerSignal = options.signal;
-    if (callerSignal?.aborted) {
+    const scopeSignal = getSignal();
+    const callerSignal = options.signal ? AbortSignal.any([scopeSignal, options.signal]) : scopeSignal;
+    if (callerSignal.aborted) {
       return problem('TOOL_ABORTED', `MCP tool "${name}" call was aborted.`, 499, false);
     }
     const timeoutSignal = AbortSignal.timeout(this.config.timeoutMs);
-    const signal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal;
+    const signal = AbortSignal.any([timeoutSignal, callerSignal]);
 
     const requestId = randomUUID();
-    const headers = buildHeaders(this.config, this.sessionId, this.protocolVersion);
+    const headers = await buildHeaders(this.config, this.sessionId, this.protocolVersion);
     const body = JSON.stringify({
       jsonrpc: '2.0',
       id: requestId,

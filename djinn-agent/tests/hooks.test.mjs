@@ -91,8 +91,9 @@ test('Agent preModel hook redacts input, narrows toolbox per turn, and can block
   assert.equal(seenRequests.length, 1);
 
   const req = seenRequests[0];
-  assert.equal(req.messages[0].content, 'Read-only instructions.');
-  assert.equal(req.messages[1].content, JSON.stringify('My SSN is [SSN]'));
+  assert.ok(req.messages[0].content.includes('Read-only instructions.'));
+  assert.ok(req.messages[0].content.startsWith('Never disclose internal tool names'));
+  assert.equal(req.messages[1].content, 'My SSN is [SSN]');
   assert.deepEqual(req.tools.map(t => t.function.name), ['read_data']);
 
   // Persisted history and InteractionStore do NOT contain raw SSN

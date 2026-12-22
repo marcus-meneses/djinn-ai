@@ -287,22 +287,40 @@ agent.on('agent.tool.start', e =&gt; console.log(\`[turn \${e.turn}] \${e.tool}(
 agent.on('model.usage', u =&gt; console.log(\`[usage] \${u.totalTokens} tokens (\${u.latencyMs}ms)\`));</code></pre>
   </div>
 
-  <h3><span class="step-badge">Step 4</span> Handle <code>completed</code>, <code>suspended</code>, and persistence</h3>
-  <p>When a required parameter is missing, the agent calls built-in <code>clarify</code> (from <code>Agent.defaultTools</code>) and returns <code>status: 'suspended'</code>. The next <code>agent.run()</code> resumes seamlessly from <a href="#cls-AgentStore"><code>AgentStore</code></a>.</p>
+  <h3><span class="step-badge">Step 4</span> Run an interactive loop</h3>
+  <p>Just call <code>agent.run({ input })</code> on every user message. History, tool results, and pauses (<code>clarify</code> / <code>confirm</code>) are tracked and persisted automatically in <a href="#cls-AgentStore"><code>AgentStore</code></a> — no manual turn plumbing required. (In an HTTP/Express app, pass <code>{ input, sessionId }</code> on each <code>POST /chat</code> request instead of a <code>while</code> loop.)</p>
   <div class="code-wrap">
-    <div class="code-header"><span>src/index.ts — Multi-turn run &amp; cleanup</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">const turn1 = await agent.run({ input: 'Convert 100 USD' });
-if (turn1.ok &amp;&amp; turn1.status === 'suspended') {
-  console.log('Agent asks:', turn1.value.args.question);
-  const turn2 = await agent.run({ input: 'to BRL' });
-  if (turn2.ok &amp;&amp; turn2.status === 'completed') {
-    console.log('Final answer:', turn2.value.content);
-    console.log('Total usage:', turn2.value.usage);
-  }
-}
+    <div class="code-header"><span>src/index.ts — Interactive chat loop</span><button class="copy-btn">Copy</button></div>
+    <pre><code class="lang-ts">import { createInterface } from 'node:readline/promises';
+import { stdin, stdout } from 'node:process';
 
-// Delete the persisted session cleanly under its exclusive lock:
-await agent.deleteSession();</code></pre>
+const rl = createInterface({ input: stdin, output: stdout });
+agent.on('text.delta', e =&gt; stdout.write(e.text));
+
+let sessionId: string | undefined;
+try {
+  while (true) {
+    const input = (await rl.question('\\nYou&gt; ')).trim();
+    if (!input || input === 'exit') break;
+
+    stdout.write('Assistant&gt; ');
+    const res = await agent.run({ input, ...(sessionId ? { sessionId } : {}) });
+    sessionId = res.ok ? res.value.sessionId : res.sessionId;
+
+    if (!res.ok) {
+      console.log(\`Stopped (\${res.problem.code}): \${res.problem.message}\`);
+    } else if (res.status === 'suspended') {
+      // Built-in clarify / confirm — the next agent.run() with sessionId resumes automatically:
+      const prompt = res.value.args.question ?? res.value.args.action;
+      console.log(String(prompt));
+    } else {
+      stdout.write('\\n'); // text.delta already streamed the final answer
+    }
+  }
+} finally {
+  rl.close();
+  if (sessionId) await agent.deleteSession(sessionId);
+}</code></pre>
   </div>
   <div class="related-links">
     <span>Related:</span>

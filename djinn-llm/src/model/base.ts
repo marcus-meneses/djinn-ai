@@ -3,7 +3,11 @@ import {
   Diagnostics,
   DjinnError,
   EventStream,
+  getMaxInputBytes,
+  getMaxOutputTokens,
+  getSignal,
   InteractionDeadline,
+  validatePositiveInt,
   type InteractionProblem,
   type Json,
   type ModelUsage,
@@ -116,6 +120,8 @@ export abstract class LlmModel {
   protected readonly endpoint: string;
   protected readonly headers: Headers;
   private readonly timeout: number;
+  private readonly maxInputBytes: number | undefined;
+  private readonly maxOutputTokens: number | undefined;
   private readonly limiter: ModelRateLimiter | undefined;
   private readonly request: typeof globalThis.fetch;
   private deadline: InteractionDeadline;
@@ -154,6 +160,8 @@ export abstract class LlmModel {
     this.options = { ...options };
     this.secrets = [options.apiKey ?? '', ...Object.values(options.headers ?? {})].filter(Boolean);
     this.timeout = options.timeoutMs ?? 30_000;
+    this.maxInputBytes = validatePositiveInt(options.maxInputBytes, 'INVALID_MODEL', 'maxInputBytes');
+    this.maxOutputTokens = validatePositiveInt(options.maxOutputTokens, 'INVALID_MODEL', 'maxOutputTokens');
     this.request = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.deadline = new InteractionDeadline();
     this.logs = new Diagnostics();
@@ -187,13 +195,28 @@ export abstract class LlmModel {
     return this.stream.on(type as '*', handler as StreamHandler);
   }
 
+  protected get effectiveMaxInputBytes(): number | undefined {
+    return getMaxInputBytes() ?? this.maxInputBytes;
+  }
+
+  protected get effectiveMaxOutputTokens(): number | undefined {
+    return getMaxOutputTokens() ?? this.maxOutputTokens;
+  }
+
+  private assertInputSize(requestBody: string): void {
+    const limit = this.effectiveMaxInputBytes;
+    if (limit !== undefined && Buffer.byteLength(requestBody, 'utf8') > limit) {
+      throw new ModelError('MODEL_INPUT_TOO_LARGE', 'The request exceeded the maximum allowed input size.', 413, false);
+    }
+  }
+
   protected abstract resolveEndpoint(base: URL, endpoint: string, model: string): string;
   protected resolveStreamEndpoint(): string {
     return this.endpoint;
   }
   protected abstract applyAuthHeader(headers: Headers, apiKey: string): void;
   protected abstract buildTextRequest(system: string, user: string, maxTokens?: number, temperature?: number): Record<string, Json>;
-  protected abstract buildStreamTextRequest(system: string, user: string): Record<string, Json>;
+  protected abstract buildStreamTextRequest(system: string, user: string, maxTokens?: number): Record<string, Json>;
   protected abstract decodeTextResponse(body: unknown): { content: string; truncated: boolean };
   protected abstract decodeStreamChunk(body: unknown): string;
   protected abstract buildSelectionRequest(system: string, user: string, tools: readonly { name: string; description: string }[]): Record<string, Json>;
@@ -204,6 +227,7 @@ export abstract class LlmModel {
     tools: readonly ToolDescription[],
     requireTool: boolean,
     messages?: readonly ActMessage[],
+    maxTokens?: number,
   ): Record<string, Json>;
   protected abstract buildStreamActRequest(
     system: string,
@@ -211,6 +235,7 @@ export abstract class LlmModel {
     tools: readonly ToolDescription[],
     requireTool: boolean,
     messages?: readonly ActMessage[],
+    maxTokens?: number,
   ): Record<string, Json>;
   protected abstract decodeActResponse(body: unknown): { type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string };
   protected abstract createActStreamDecoder(): {
@@ -314,7 +339,7 @@ export abstract class LlmModel {
           onDelta(chunk);
         });
         const { content, rawUsage } = await this.requestStream(
-          this.buildStreamTextRequest(instructions, JSON.stringify(input)),
+          this.buildStreamTextRequest(instructions, JSON.stringify(input), this.effectiveMaxOutputTokens),
           started,
           chunk => filter.push(chunk),
         );
@@ -413,7 +438,7 @@ export abstract class LlmModel {
     if (options.onDelta !== undefined && typeof options.onDelta !== 'function') {
       throw new DjinnError('INVALID_MODEL_REQUEST', 'onDelta callback must be a function', 400);
     }
-    const userPayload = JSON.stringify(options.input);
+    const userPayload = typeof options.input === 'string' ? options.input : JSON.stringify(options.input);
     const useStream = !requireTool && (options.onDelta !== undefined || this.stream.hasTextListener);
     const emitDelta = (text: string): void => {
       if (options.onDelta) safeDelta(options.onDelta, text);
@@ -431,7 +456,7 @@ export abstract class LlmModel {
             emitDelta(chunk);
           });
           const streamed = await this.requestActStream(
-            this.buildStreamActRequest(options.instructions, userPayload, tools, requireTool, actMessages),
+            this.buildStreamActRequest(options.instructions, userPayload, tools, requireTool, actMessages, this.effectiveMaxOutputTokens),
             started,
             chunk => filter.push(chunk),
           );
@@ -439,7 +464,10 @@ export abstract class LlmModel {
           rawUsage = streamed.rawUsage;
           filter.flush();
         } else {
-          const body = await this.requestJSON(this.buildActRequest(options.instructions, userPayload, tools, requireTool, actMessages), started);
+          const body = await this.requestJSON(
+            this.buildActRequest(options.instructions, userPayload, tools, requireTool, actMessages, this.effectiveMaxOutputTokens),
+            started,
+          );
           rawUsage = this.extractUsage(body);
           decoded = this.decodeActResponse(body);
         }
@@ -497,7 +525,7 @@ export abstract class LlmModel {
     if (typeof instructions !== 'string' || !instructions.trim()) throw new DjinnError('INVALID_MODEL_REQUEST', 'Model instructions must be nonempty', 400);
     return this.perform('completion', this.timeout, async started => {
       const system = schema === undefined ? instructions : `${instructions}\nReturn only JSON matching this schema: ${schema}`;
-      const body = await this.requestJSON(this.buildTextRequest(system, JSON.stringify(input)), started);
+      const body = await this.requestJSON(this.buildTextRequest(system, JSON.stringify(input), this.effectiveMaxOutputTokens), started);
       const usage = this.recordUsage(operation, this.extractUsage(body), started);
       const decoded = this.decodeTextResponse(body);
       const content = stripThinking(decoded.content);
@@ -556,7 +584,8 @@ export abstract class LlmModel {
       expected: context.stepInstructions,
       previousReply,
     });
-    const body = await this.requestJSON(this.buildTextRequest(intentInstructions, userPayload, 512, 0), started);
+    const intentMaxTokens = this.effectiveMaxOutputTokens !== undefined ? Math.min(512, this.effectiveMaxOutputTokens) : 512;
+    const body = await this.requestJSON(this.buildTextRequest(intentInstructions, userPayload, intentMaxTokens, 0), started);
     this.recordUsage('intent', this.extractUsage(body), started);
     const decoded = this.decodeTextResponse(body);
     const intent = stripThinking(decoded.content).trim();
@@ -609,8 +638,10 @@ export abstract class LlmModel {
 
   private async requestJSON(payload: Record<string, Json>, started: number): Promise<unknown> {
     this.assertDeadline();
-    const signal = AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(this.timeout, this.deadline.remaining))));
+    const timeoutSignal = AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(this.timeout, this.deadline.remaining))));
+    const signal = AbortSignal.any([getSignal(), timeoutSignal]);
     const requestBody = JSON.stringify(payload);
+    this.assertInputSize(requestBody);
     let response: Awaited<ReturnType<typeof this.request>>;
     try {
       response = await this.request(this.endpoint, { method: 'POST', headers: this.headers, redirect: 'error', signal, body: requestBody });
@@ -644,10 +675,12 @@ export abstract class LlmModel {
     onChunk: (text: string) => void,
   ): Promise<{ content: string; rawUsage?: Omit<ModelUsage, 'latencyMs'> }> {
     this.assertDeadline();
-    const signal = AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(this.timeout, this.deadline.remaining))));
+    const timeoutSignal = AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(this.timeout, this.deadline.remaining))));
+    const signal = AbortSignal.any([getSignal(), timeoutSignal]);
     const headers = new Headers(this.headers);
     headers.set('Accept', 'text/event-stream, application/json');
     const requestBody = JSON.stringify(payload);
+    this.assertInputSize(requestBody);
     let response: Awaited<ReturnType<typeof this.request>>;
     try {
       response = await this.request(this.resolveStreamEndpoint(), {
@@ -727,10 +760,12 @@ export abstract class LlmModel {
     rawUsage?: Omit<ModelUsage, 'latencyMs'>;
   }> {
     this.assertDeadline();
-    const signal = AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(this.timeout, this.deadline.remaining))));
+    const timeoutSignal = AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(this.timeout, this.deadline.remaining))));
+    const signal = AbortSignal.any([getSignal(), timeoutSignal]);
     const headers = new Headers(this.headers);
     headers.set('Accept', 'text/event-stream, application/json');
     const requestBody = JSON.stringify(payload);
+    this.assertInputSize(requestBody);
     let response: Awaited<ReturnType<typeof this.request>>;
     try {
       response = await this.request(this.resolveStreamEndpoint(), {

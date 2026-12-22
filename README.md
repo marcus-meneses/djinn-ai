@@ -11,7 +11,7 @@ Transactional, crash-safe conversational flow, tool-calling, and MCP runtimes fo
 | [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine` (`deleteSession`), typed `State<Schema>`, `StoreAdapter`, `FileStoreAdapter`, `RamStoreAdapter`, `RedisStoreAdapter` (zero-dep RESP2 TCP/TLS + Lua locks), `FlowStore`, `FlowSession`, `MemoryStore`, `InteractionStore`, `ModelUsage`, `Logger`, `EventStream` (`.on()`, `model.usage`), `Step` (optional `onUndo`), `SubStep`, `Step.*` & `Flow.*` transition helpers (`Step.next`, `Step.wait` with `sensitive: true`, `Flow.complete`, `Flow.fail`, `Flow.delegate`, `Flow.restart`), `routable: false`, `context.signal`, `context.emit`, optional Express middleware |
 | [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, `AnthropicModel`, per-instance rate limiting, `ModelUsage` telemetry, SSE streaming via `.on()`, `model.respond()`, `model.eval()`, `model.rate()`, `model.act()`, `Mcp` client (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `CodeTool` (in-process), `Dispatcher` & `DispatcherTool` (secret-blind HTTP tools with safe hydration & response redaction), `memoryTools()`, `Toolbox` |
 | [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `eval`, `noul`, `choice`, `score`), `.on()` streaming |
-| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` constructor factory (`StatefulAgent` by default, `StatelessAgent` via `stateless: true`), `Agent.defaultTools` (`clarify`, `confirm` with `suspend: true`), explicit `agent.compact()`, serializable `history`, `maxTurns`, `maxToolResultBytes`, `.on()` live token/tool streaming |
+| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` factory (`StatefulAgent` store-backed concurrent by default, `StatelessAgent` ephemeral RAM via `stateless: true`), `AgentManager` (multi-agent handoffs with `brief` on one audited `sessionId`), `Agent.defaultTools` (`clarify`, `confirm`), lifecycle hooks, `maxInputBytes`/`maxOutputTokens`, explicit `compact()`, `.on()` live streaming |
 | [`@djinn-ai/mcp`](djinn-mcp/README.md) | `djinn-mcp/` | `@djinn-ai/core`, `@djinn-ai/llm` | `McpServer` framework-agnostic Streamable HTTP MCP server exposing any Djinn `Toolbox` via `middleware()` (Express/Connect/Polka), `nodeHandler()` (`node:http`), or `handle()` (Fastify/Koa/Hono) |
 
 > Express is an optional peer dependency and is never imported at runtime by any package.
@@ -22,7 +22,7 @@ Transactional, crash-safe conversational flow, tool-calling, and MCP runtimes fo
 - **Safe continuations & sensitive input:** Random opaque continuation tokens are hashed before persistence, consumed durably before work runs, and rotated on every accepted interaction. Waiting steps marked `sensitive: true` bypass LLM routing and redact input from persisted snapshots and conversation memory.
 - **Exclusive session serialization:** Operations on a session are serialized through `StoreAdapter.exclusive` (with lock-safe `deleteSession()`); `FileStoreAdapter` uses atomic file replacement (single-process Node.js), `RamStoreAdapter` supports ephemeral/test runs, and `RedisStoreAdapter` supports multi-process deployments—all plugging into `FlowStore`, `AgentStore`, and `MemoryStore`.
 - **Typed JSON-only state & redacted diagnostics:** `State<Schema>` enforces compile-time schema keys and runtime JSON-compatibility with defensive cloning and closed-scope guards. Structured logs redact credentials and sensitive headers.
-- **Cooperative deadlines:** `interactionTimeoutMs` bounds model work and exposes `context.signal` (`AbortSignal`) to steps and substeps without abandoning in-flight side effects.
+- **Cooperative deadlines & `RunScope`:** `timeoutMs` (on `DjinnLlm`, `DjinnDecision`, `Agent`, `LlmModel`, and tools) and a shared `AsyncLocalStorage` `RunScope` (`runWithScope`, `getSignal()`, `getLocals()`, `getRemainingMs()`) automatically propagate `AbortSignal` and transient per-call `locals` across flows, steps, agents, models, and tools without abandoning in-flight side effects.
 - **Zero-ceremony streaming:** Register handlers once with `.on(event, handler)` (or pass per-call `onEvent` for HTTP SSE). Plain JSON HTTP calls are used by default; real SSE token streaming is enabled automatically on `respond()` and `act()` only when a `'text.delta'` or `'*'` listener is attached. Throwing listeners are isolated and never affect execution or token rotation.
 
 ## Quick Start — Flows (`@djinn-ai/llm`)
@@ -167,7 +167,7 @@ if (action.ok && action.value.type === 'tool') {
 await deepwiki.close();
 ```
 
-Inside a `DjinnLlm` step or substep, use `context.model.act({ instructions, input, toolbox })` and pass `{ signal: context.signal }` into `toolbox.call(name, args, { signal: context.signal })` to propagate `interactionTimeoutMs`.
+Inside a `DjinnLlm` step or substep, use `context.model.act({ instructions, input, toolbox })` and `toolbox.call(name, args)` — `signal` and `locals` propagate automatically from the enclosing `RunScope` (and you can still override them explicitly per call).
 
 ## MCP Server (`@djinn-ai/mcp`)
 

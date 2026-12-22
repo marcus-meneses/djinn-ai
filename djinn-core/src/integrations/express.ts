@@ -7,13 +7,18 @@ export interface MiddlewareResponse {
   setHeader(name: string, value: string): unknown;
   status(code: number): MiddlewareResponse;
   json(body: unknown): unknown;
+  readonly writableEnded?: boolean;
 }
 export interface MiddlewareOptions {
   bodyLimitBytes?: number;
   maxInputLength?: number;
 }
 export type MiddlewareNext = (error?: unknown) => void;
-export type DjinnMiddleware = (request: { body?: unknown }, response: MiddlewareResponse, next?: MiddlewareNext) => Promise<void>;
+export type DjinnMiddleware = (
+  request: { body?: unknown; on?: (event: string, listener: () => void) => unknown; off?: (event: string, listener: () => void) => unknown },
+  response: MiddlewareResponse,
+  next?: MiddlewareNext,
+) => Promise<void>;
 
 function parserFailure(error: unknown): DjinnError {
   const type = error && typeof error === 'object' && 'type' in error ? error.type : null;
@@ -52,7 +57,20 @@ export function createMiddleware(interact: (request: Interaction) => Promise<Int
         throw new DjinnError('INVALID_REQUEST', `Send a message between 1 and ${maxInputLength} characters.`, 400);
       }
       if ('token' in body && typeof body.token !== 'string') throw new DjinnError('INVALID_TOKEN', 'Invalid continuation token', 401);
-      const result = await interact(body as Interaction);
+      const controller = new AbortController();
+      const onClose = () => {
+        if (!res.writableEnded && !controller.signal.aborted) {
+          controller.abort(new DOMException('Client disconnected', 'AbortError'));
+        }
+      };
+      req.on?.('close', onClose);
+      let result: InteractionResult;
+      try {
+        result = await interact({ ...(body as Interaction), signal: controller.signal });
+      } finally {
+        req.off?.('close', onClose);
+      }
+      if (res.writableEnded) return;
       if (result.error?.retryAfterMs !== undefined) res.setHeader('Retry-After', String(Math.max(1, Math.ceil(result.error.retryAfterMs / 1000))));
       res.status(result.error?.statusCode ?? 200).json(result);
     } catch (error) {

@@ -26,6 +26,10 @@ export {
   delegate,
   restart,
   EventStream,
+  runWithScope,
+  getSignal,
+  getLocals,
+  getRemainingMs,
 } from '@djinn-ai/core';
 export type {
   DecisionModelOptions,
@@ -59,6 +63,8 @@ export type {
   NextOptions,
   WaitOptions,
   SensitiveEscapeOptions,
+  RunLocals,
+  RunScopeOptions,
   CompleteOptions,
   FailOptions,
   DelegateOptions,

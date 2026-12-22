@@ -1,4 +1,4 @@
-import { DjinnError, type Json } from '@djinn-ai/core';
+import { DjinnError, runWithScope, type Json } from '@djinn-ai/core';
 import { Mcp, Tool } from '../mcp/mcp.js';
 import { CodeTool } from './code-tool.js';
 import { LocalTool } from './local-tool.js';
@@ -120,6 +120,12 @@ export class Toolbox {
   }
 
   async call(name: string, args: Record<string, Json> = {}, options: ToolCallOptions = {}): Promise<ToolCallResult> {
-    return this.get(name).call(args, options);
+    const tool = this.get(name);
+    if (options.signal !== undefined || options.locals !== undefined) {
+      return runWithScope({ signal: options.signal, locals: options.locals }, ({ signal }) =>
+        tool.call(args, { ...options, signal }),
+      );
+    }
+    return tool.call(args, options);
   }
 }

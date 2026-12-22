@@ -34,9 +34,9 @@ export class OpenAIModel extends LlmModel {
     };
   }
 
-  protected buildStreamTextRequest(system: string, user: string): Record<string, Json> {
+  protected buildStreamTextRequest(system: string, user: string, maxTokens?: number): Record<string, Json> {
     return {
-      ...this.buildTextRequest(system, user),
+      ...this.buildTextRequest(system, user, maxTokens),
       stream: true,
       stream_options: { include_usage: true },
     };
@@ -129,6 +129,7 @@ export class OpenAIModel extends LlmModel {
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
+    maxTokens?: number,
   ): Record<string, Json> {
     const messages: Json[] = [{ role: 'system', content: system }];
     if (actMessages && actMessages.length > 0) {
@@ -180,6 +181,7 @@ export class OpenAIModel extends LlmModel {
       tool_choice: requireTool ? 'required' : 'auto',
       parallel_tool_calls: false,
       temperature: 0,
+      ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
     };
   }
 
@@ -189,9 +191,10 @@ export class OpenAIModel extends LlmModel {
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
+    maxTokens?: number,
   ): Record<string, Json> {
     return {
-      ...this.buildActRequest(system, user, tools, requireTool, actMessages),
+      ...this.buildActRequest(system, user, tools, requireTool, actMessages, maxTokens),
       stream: true,
       stream_options: { include_usage: true },
     };

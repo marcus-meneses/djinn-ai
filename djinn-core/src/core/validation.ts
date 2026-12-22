@@ -30,7 +30,7 @@ export function validateFlowSession(value: unknown, id: string): asserts value i
     (frame.delegated === undefined || typeof frame.delegated === 'boolean') &&
     Array.isArray(frame.history) && frame.history.every(r =>
       r && typeof r === 'object' && typeof r.id === 'string' && typeof r.step === 'string' && 'input' in r && 'result' in r &&
-      ['running', 'completed', 'failed', 'retry'].includes(r.status) &&
+      ['running', 'completed', 'failed', 'retry', 'aborted'].includes(r.status) &&
       ['pending', 'running', 'completed', 'failed'].includes(r.undo) &&
       (r.transition === null || validOutcome(r.transition)));
   if (s.id !== id || !s.state || Array.isArray(s.state) || typeof s.state !== 'object' ||
@@ -43,7 +43,7 @@ export function validateFlowSession(value: unknown, id: string): asserts value i
     !(s.conversation === undefined || (Array.isArray(s.conversation) && s.conversation.every(message =>
       message && typeof message === 'object' && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string'))) ||
     !(s.lastInteraction === undefined || (s.lastInteraction &&
-      ['executed', 'no_match', 'clarification_required', 'selection_failed'].includes(s.lastInteraction.outcome) &&
+      ['executed', 'no_match', 'clarification_required', 'selection_failed', 'aborted'].includes(s.lastInteraction.outcome) &&
       (s.lastInteraction.outcome === 'selection_failed'
         ? s.lastInteraction.error && typeof s.lastInteraction.error.code === 'string' &&
           typeof s.lastInteraction.error.message === 'string' && typeof s.lastInteraction.error.retryable === 'boolean' &&

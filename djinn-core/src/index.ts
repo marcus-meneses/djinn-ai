@@ -5,6 +5,20 @@ export { Logger, ConsoleLogger, NoopLogger, toLogHandler } from './core/logger.j
 export { State } from './core/state.js';
 export type { StateData, StateSchemaRecord } from './core/state.js';
 export { InteractionDeadline } from './core/deadline.js';
+export {
+  runWithScope,
+  getRunScope,
+  getSignal,
+  getLocals,
+  getRemainingMs,
+  getMaxInputBytes,
+  getMaxOutputTokens,
+  combineSignals,
+  validatePositiveInt,
+  validateTimeoutMs,
+  validateLocals,
+} from './core/scope.js';
+export type { RunLocals, RunScopeState, RunScopeOptions, ActiveScopeMeta } from './core/scope.js';
 export { EventStream } from './core/stream.js';
 export type { ModelUsage, StreamEvent, StreamEventType, StreamEventByType, StreamHandler } from './core/stream.js';
 export { assertJson, validateId, validateFlowSession, validOutcome } from './core/validation.js';

@@ -1,4 +1,4 @@
-import { assertJson, DjinnError, type Json } from '@djinn-ai/core';
+import { assertJson, DjinnError, getSignal, runWithScope, type Json } from '@djinn-ai/core';
 import type { ValidateFunction } from 'ajv';
 import { responseContract } from '../model/response.js';
 import type {
@@ -165,43 +165,47 @@ export class CodeTool<
       throw new DjinnError('INVALID_TOOL_ARGUMENTS', `Arguments did not match inputSchema for tool "${this.name}"`, 400);
     }
 
-    const callerSignal = options.signal;
-    if (callerSignal?.aborted) {
-      return problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false);
-    }
-    const timeoutController = new AbortController();
-    const timer = setTimeout(() => {
-      timeoutController.abort(new DOMException('Tool timed out', 'TimeoutError'));
-    }, this.timeoutMs);
-    const signal = callerSignal ? AbortSignal.any([timeoutController.signal, callerSignal]) : timeoutController.signal;
+    const execute = async (callerSignal: AbortSignal): Promise<ToolCallResult> => {
+      if (callerSignal.aborted) {
+        return problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false);
+      }
+      const timeoutController = new AbortController();
+      const timer = setTimeout(() => {
+        timeoutController.abort(new DOMException('Tool timed out', 'TimeoutError'));
+      }, this.timeoutMs);
+      const signal = AbortSignal.any([timeoutController.signal, callerSignal]);
 
-    let onAbort: (() => void) | undefined;
-    const abortPromise = new Promise<never>((_resolve, reject) => {
-      onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-      signal.addEventListener('abort', onAbort, { once: true });
-    });
+      let onAbort: (() => void) | undefined;
+      const abortPromise = new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
 
-    let rawResult: unknown;
-    try {
-      const work = Promise.resolve().then(() => this.handler(structuredClone(args), { signal }));
-      // Prevent unhandled rejection if abortPromise settles first.
-      void work.catch(() => {});
-      rawResult = await Promise.race([work, abortPromise]);
-    } catch {
-      if (callerSignal?.aborted) return problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false);
-      if (timeoutController.signal.aborted) return problem('TOOL_TIMEOUT', `Tool "${this.name}" timed out.`, 504, true);
-      return problem('TOOL_EXECUTION_FAILED', `Tool "${this.name}" threw an execution error.`, 502, false);
-    } finally {
-      clearTimeout(timer);
-      if (onAbort) signal.removeEventListener('abort', onAbort);
+      let rawResult: unknown;
+      try {
+        const work = Promise.resolve().then(() => this.handler(structuredClone(args), { signal }));
+        // Prevent unhandled rejection if abortPromise settles first.
+        void work.catch(() => {});
+        rawResult = await Promise.race([work, abortPromise]);
+      } catch {
+        if (callerSignal.aborted) return problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false);
+        if (timeoutController.signal.aborted) return problem('TOOL_TIMEOUT', `Tool "${this.name}" timed out.`, 504, true);
+        return problem('TOOL_EXECUTION_FAILED', `Tool "${this.name}" threw an execution error.`, 502, false);
+      } finally {
+        clearTimeout(timer);
+        if (onAbort) signal.removeEventListener('abort', onAbort);
+      }
+      const value = rawResult === undefined ? null : rawResult;
+      try {
+        assertJson(value);
+      } catch {
+        return problem('TOOL_RESPONSE_INVALID', `Tool "${this.name}" returned non-JSON data.`, 502, false);
+      }
+      return { ok: true, value: structuredClone(value) as Json };
+    };
+    if (options.signal !== undefined || options.locals !== undefined) {
+      return runWithScope({ signal: options.signal, locals: options.locals }, ({ signal }) => execute(signal));
     }
-
-    const value = rawResult === undefined ? null : rawResult;
-    try {
-      assertJson(value);
-    } catch {
-      return problem('TOOL_RESPONSE_INVALID', `Tool "${this.name}" returned non-JSON data.`, 502, false);
-    }
-    return { ok: true, value: structuredClone(value) as Json };
+    return execute(getSignal());
   }
 }

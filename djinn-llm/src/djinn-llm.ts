@@ -2,12 +2,13 @@ import {
   assertJson,
   DjinnEngine,
   DjinnError,
+  runWithScope,
+  validatePositiveInt,
   type AdapterScope,
   type CreateSessionOptions,
   type CreateSessionResult,
   type DjinnMiddleware,
   type ExecutionResult,
-  type Interaction,
   type InteractionProblem,
   type InteractionResult,
   type Json,
@@ -21,7 +22,7 @@ import {
   type StreamHandler,
 } from '@djinn-ai/core';
 import { LlmModel, ModelError } from './model/client.js';
-import type { ActOptions, ActResult, DjinnLlmOptions, EvalResult, Execution, LlmExtras, ModelAccess, ModelResponse, RateInterval, RateResult, ResponseSchema } from './types.js';
+import type { ActOptions, ActResult, DjinnLlmOptions, EvalResult, Execution, LlmExtras, LlmInteraction, ModelAccess, ModelResponse, RateInterval, RateResult, ResponseSchema } from './types.js';
 
 function createModelAccess(client: LlmModel, scope: AdapterScope): ModelAccess {
   const { executionId, instructions, assertActive, track, logs } = scope;
@@ -86,11 +87,15 @@ function createModelAccess(client: LlmModel, scope: AdapterScope): ModelAccess {
 
 export class DjinnLlm<StateSchema extends StateSchemaRecord<StateSchema> = StateData> {
   private readonly engine: DjinnEngine<LlmExtras, LlmExtras, StateSchema>;
+  private readonly maxInputBytes: number | undefined;
+  private readonly maxOutputTokens: number | undefined;
 
   constructor(options: DjinnLlmOptions<StateSchema>) {
     if (!options || typeof options !== 'object' || !(options.model instanceof LlmModel)) {
       throw new DjinnError('INVALID_MODEL', 'Provide an LlmModel instance (e.g. OpenAIModel or GeminiModel)', 400);
     }
+    this.maxInputBytes = validatePositiveInt(options.maxInputBytes, 'INVALID_CONFIGURATION', 'maxInputBytes');
+    this.maxOutputTokens = validatePositiveInt(options.maxOutputTokens, 'INVALID_CONFIGURATION', 'maxOutputTokens');
     const model = options.model;
     this.engine = new DjinnEngine<LlmExtras, LlmExtras, StateSchema>(
       ({ deadline, logs, stream }): RuntimeAdapter<LlmExtras, LlmExtras> => {
@@ -124,12 +129,30 @@ export class DjinnLlm<StateSchema extends StateSchemaRecord<StateSchema> = State
     return this.engine.on(type as '*', handler as StreamHandler);
   }
 
-  interact(request: Interaction): Promise<InteractionResult> {
-    return this.engine.interact(request);
+  interact(request: LlmInteraction): Promise<InteractionResult> {
+    const maxInputBytes = request?.maxInputBytes !== undefined
+      ? validatePositiveInt(request.maxInputBytes, 'INVALID_REQUEST', 'maxInputBytes')
+      : this.maxInputBytes;
+    const maxOutputTokens = request?.maxOutputTokens !== undefined
+      ? validatePositiveInt(request.maxOutputTokens, 'INVALID_REQUEST', 'maxOutputTokens')
+      : this.maxOutputTokens;
+    if (maxInputBytes === undefined && maxOutputTokens === undefined) {
+      return this.engine.interact(request);
+    }
+    return runWithScope({ maxInputBytes, maxOutputTokens }, () => this.engine.interact(request));
   }
 
   execute(request: Execution<StateSchema>): Promise<ExecutionResult> {
-    return this.engine.execute(request);
+    const maxInputBytes = request?.maxInputBytes !== undefined
+      ? validatePositiveInt(request.maxInputBytes, 'INVALID_REQUEST', 'maxInputBytes')
+      : this.maxInputBytes;
+    const maxOutputTokens = request?.maxOutputTokens !== undefined
+      ? validatePositiveInt(request.maxOutputTokens, 'INVALID_REQUEST', 'maxOutputTokens')
+      : this.maxOutputTokens;
+    if (maxInputBytes === undefined && maxOutputTokens === undefined) {
+      return this.engine.execute(request);
+    }
+    return runWithScope({ maxInputBytes, maxOutputTokens }, () => this.engine.execute(request));
   }
 
   createSession(options?: CreateSessionOptions<StateSchema>): Promise<CreateSessionResult> {

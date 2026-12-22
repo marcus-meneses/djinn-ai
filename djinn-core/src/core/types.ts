@@ -155,7 +155,7 @@ export interface BaseCancelContext<StateSchema extends StateSchemaRecord<StateSc
   readonly sessionId: string;
   readonly flow: string;
   readonly step: string;
-  readonly reason: 'rollback' | 'interrupted' | 'restarted' | 'failed';
+  readonly reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' | 'aborted';
   readonly interruptedBy: string | null;
   readonly state: State<StateSchema>;
   readonly conversation: ConversationMessage[];
@@ -267,7 +267,7 @@ export interface ExecutionRecord {
   id: string;
   step: string;
   input: Json;
-  status: 'running' | 'completed' | 'failed' | 'retry';
+  status: 'running' | 'completed' | 'failed' | 'retry' | 'aborted';
   result: Json;
   transition: StepResult | null;
   undo: 'pending' | 'running' | 'completed' | 'failed';
@@ -312,6 +312,12 @@ export interface Interaction {
   token?: string;
   /** Optional out-of-band event listener for streaming progress and text deltas. */
   onEvent?: StreamHandler;
+  /** Optional caller-supplied AbortSignal to cancel this interaction cooperatively. */
+  signal?: AbortSignal;
+  /** Optional per-call timeout in milliseconds overriding the engine's default `timeoutMs`. */
+  timeoutMs?: number;
+  /** Optional transient per-call caller locals (never serialized, logged, or sent to models). */
+  locals?: Record<string, unknown>;
 }
 
 export interface Execution<
@@ -324,6 +330,12 @@ export interface Execution<
   sessionId?: string;
   /** Optional out-of-band event listener for streaming progress and text deltas. */
   onEvent?: StreamHandler;
+  /** Optional caller-supplied AbortSignal to cancel this execution cooperatively. */
+  signal?: AbortSignal;
+  /** Optional per-call timeout in milliseconds overriding the engine's default `timeoutMs`. */
+  timeoutMs?: number;
+  /** Optional transient per-call caller locals (never serialized, logged, or sent to models). */
+  locals?: Record<string, unknown>;
 }
 
 export interface ExecutionResult {
@@ -355,7 +367,7 @@ export type InteractionProblem = {
 };
 
 export interface InteractionOutcome {
-  outcome: 'executed' | 'no_match' | 'clarification_required' | 'selection_failed';
+  outcome: 'executed' | 'no_match' | 'clarification_required' | 'selection_failed' | 'aborted';
   error: InteractionProblem | null;
 }
 
@@ -380,8 +392,8 @@ export interface DjinnEngineOptions<
   /** Optional append/read-only per-session interaction transcript store updated automatically on every turn. */
   interactions?: InteractionStore;
   tokenTtlMs?: number;
-  /** Optional cooperative budget for waits/HTTP and starting application operations. */
-  interactionTimeoutMs?: number;
+  /** Optional cooperative budget in milliseconds for waits/HTTP and starting application operations. */
+  timeoutMs?: number;
   maxSteps?: number;
   /** Optional initial state template cloned into each newly created session. */
   state?: State<StateSchema>;
@@ -402,4 +414,6 @@ export interface RecoveryOptions {
   run?: { action: 'retry' } | { action: 'complete'; outcome: StepResult };
   /** Explicit authorization to retry an uncertain/failed compensation. */
   retryCompensation?: boolean;
+  /** Optional transient per-call caller locals (never serialized, logged, or sent to models). */
+  locals?: Record<string, unknown>;
 }

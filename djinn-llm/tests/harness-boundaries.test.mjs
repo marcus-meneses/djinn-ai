@@ -163,7 +163,7 @@ test('interaction deadline bounds model HTTP and a new continuation gets a fresh
       if (init.signal.aborted) abort(); else init.signal.addEventListener('abort', abort, { once: true });
     });
     return JSON.parse(init.body).tools ? route('select_main') : reply('Start task.');
-  }, { timeoutMs: 1000 }, { interactionTimeoutMs: 30 });
+  }, { timeoutMs: 1000 }, { timeoutMs: 30 });
   const failed = await agent.interact({ input: 'start' });
   assert.equal(failed.outcome, 'selection_failed'); assert.equal(failed.error.code, 'INTERACTION_TIMEOUT');
   slow = false;
@@ -173,7 +173,7 @@ test('interaction deadline bounds model HTTP and a new continuation gets a fresh
 test('interaction deadline bounds routing admission without sending another model request', async () => {
   let requests = 0;
   const { agent } = fixture([waiting()], async () => { requests++; return reply('Start task.'); },
-    { rateLimit: { requestsPerMinute: 60 } }, { interactionTimeoutMs: 30 });
+    { rateLimit: { requestsPerMinute: 60 } }, { timeoutMs: 30 });
   const failed = await agent.interact({ input: 'start' });
   assert.equal(failed.error.code, 'INTERACTION_TIMEOUT'); assert.equal(requests, 1);
 });
@@ -183,7 +183,7 @@ test('deadline expiry waits for side effects to finish, then prevents the next s
   const { agent, store } = fixture([main({
     ask: step(async () => { firstEffects++; await delay(40); return { type: 'next', step: 'finish', result: 'committed' }; }),
     finish: step(() => { nextEffects++; return { type: 'complete' }; }),
-  })], automatic(() => reply('Unused')), {}, { interactionTimeoutMs: 15 });
+  })], automatic(() => reply('Unused')), {}, { timeoutMs: 15 });
   let sessionId;
   await assert.rejects(agent.interact({ input: 'start' }), error => { sessionId = error.sessionId; return error.code === 'INTERACTION_TIMEOUT'; });
   const snapshot = await store.load(sessionId);
@@ -196,8 +196,8 @@ test('deadline expiry waits for side effects to finish, then prevents the next s
 });
 
 test('invalid interaction budgets fail before model work', () => {
-  for (const interactionTimeoutMs of [0, -1, NaN, 1.5, 2147483648]) {
-    assert.throws(() => fixture([waiting()], automatic(() => reply('Unused')), {}, { interactionTimeoutMs }), error => error.code === 'INVALID_CONFIGURATION');
+  for (const timeoutMs of [0, -1, NaN, 1.5, 2147483648]) {
+    assert.throws(() => fixture([waiting()], automatic(() => reply('Unused')), {}, { timeoutMs }), error => error.code === 'INVALID_CONFIGURATION');
   }
 });
 
@@ -209,7 +209,7 @@ test('expiry during a checkpoint does not start a step after its budget', async 
     return base.save(session);
   } };
   const { agent } = fixture([main({ ask: step(() => { effects++; return { type: 'complete' }; }) })],
-    automatic(() => reply('Unused')), {}, { store, interactionTimeoutMs: 15 });
+    automatic(() => reply('Unused')), {}, { store, timeoutMs: 15 });
   let sessionId;
   await assert.rejects(agent.interact({ input: 'start' }), error => { sessionId = error.sessionId; return error.code === 'INTERACTION_TIMEOUT'; });
   assert.equal(effects, 0);

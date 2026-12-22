@@ -9,6 +9,7 @@ import {
   type DjinnEngineOptions,
   type Execution as CoreExecution,
   type FlowTransition,
+  type Interaction as CoreInteraction,
   type InteractionProblem,
   type Json,
   type ModelUsage,
@@ -86,7 +87,7 @@ export interface ModelRateLimit {
   maxWaitMs?: number;
 }
 
-/** Configuration options for concrete LLM model classes (OpenAIModel, GeminiModel, etc.). */
+/** Configuration options for concrete LLM model classes (OpenAIModel, GeminiModel, AnthropicModel). */
 export interface LlmModelOptions {
   model: string;
   /** API root or full provider endpoint. Defaults to the provider's standard API root. */
@@ -95,10 +96,19 @@ export interface LlmModelOptions {
   apiKey?: string;
   headers?: Record<string, string>;
   timeoutMs?: number;
+  /** Optional pre-flight maximum UTF-8 request body size in bytes (rejected with MODEL_INPUT_TOO_LARGE 413 before fetch). */
+  maxInputBytes?: number;
+  /** Optional native provider output token cap for respond() and act(). */
+  maxOutputTokens?: number;
   /** Per-instance model rate limit. Defaults: 10/minute, one in flight, 60s fallback cooldown. */
   rateLimit?: ModelRateLimit | false;
   /** Optional HTTP transport injection, primarily for deterministic tests. */
   fetch?: typeof globalThis.fetch;
+}
+
+export interface AnthropicModelOptions extends LlmModelOptions {
+  /** Attach ephemeral prompt-caching breakpoints (`cache_control: { type: 'ephemeral' }`). Defaults to true. */
+  promptCache?: boolean;
 }
 
 export interface FlowSelectionContext {
@@ -126,8 +136,24 @@ export abstract class Step<StateSchema extends StateSchemaRecord<StateSchema> = 
 export abstract class SubStep<Input extends Json = Json, Result extends Json = Json> extends CoreSubStep<Input, Result, LlmExtras> {}
 export type Flow<StateSchema extends StateSchemaRecord<StateSchema> = StateData> = CoreFlow<LlmExtras, LlmExtras, StateSchema>;
 export const Flow = CoreFlow;
-export type Execution<StateSchema extends StateSchemaRecord<StateSchema> = StateData> = CoreExecution<LlmExtras, LlmExtras, StateSchema>;
+export interface LlmInteraction extends CoreInteraction {
+  /** Optional per-call pre-flight max UTF-8 request body size in bytes overriding instance/model defaults. */
+  maxInputBytes?: number;
+  /** Optional per-call native provider output token cap overriding instance/model defaults. */
+  maxOutputTokens?: number;
+}
+
+export type Execution<StateSchema extends StateSchemaRecord<StateSchema> = StateData> = CoreExecution<LlmExtras, LlmExtras, StateSchema> & {
+  /** Optional per-call pre-flight max UTF-8 request body size in bytes overriding instance/model defaults. */
+  maxInputBytes?: number;
+  /** Optional per-call native provider output token cap overriding instance/model defaults. */
+  maxOutputTokens?: number;
+};
 
 export interface DjinnLlmOptions<StateSchema extends StateSchemaRecord<StateSchema> = StateData> extends DjinnEngineOptions<LlmExtras, LlmExtras, StateSchema> {
   model: LlmModel;
+  /** Optional pre-flight max UTF-8 request body size in bytes overriding model default (non-mutating). */
+  maxInputBytes?: number;
+  /** Optional native provider output token cap overriding model default (non-mutating). */
+  maxOutputTokens?: number;
 }

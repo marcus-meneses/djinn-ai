@@ -22,6 +22,8 @@ export interface ToolDescription {
 export interface ToolCallOptions {
   /** Optional AbortSignal to cancel an in-flight tool call externally. */
   signal?: AbortSignal;
+  /** Optional transient per-call caller locals (shallow-merged into the enclosing RunScope). */
+  locals?: Record<string, unknown>;
 }
 
 export type ToolCallResult<T extends Json = Json> =

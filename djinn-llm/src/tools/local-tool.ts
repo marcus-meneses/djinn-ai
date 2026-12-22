@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { assertJson, DjinnError, type Json } from '@djinn-ai/core';
+import { assertJson, DjinnError, getSignal, type Json } from '@djinn-ai/core';
 import type { ValidateFunction } from 'ajv';
 import { responseContract } from '../model/response.js';
 import type {
@@ -178,12 +178,13 @@ export class LocalTool {
       throw new DjinnError('INVALID_TOOL_ARGUMENTS', `Arguments did not match inputSchema for tool "${this.name}"`, 400);
     }
 
-    const callerSignal = options.signal;
-    if (callerSignal?.aborted) {
+    const scopeSignal = getSignal();
+    const callerSignal = options.signal ? AbortSignal.any([scopeSignal, options.signal]) : scopeSignal;
+    if (callerSignal.aborted) {
       return problem('TOOL_ABORTED', `Tool "${this.name}" call was aborted.`, 499, false);
     }
     const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
-    const signal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal;
+    const signal = AbortSignal.any([timeoutSignal, callerSignal]);
 
     return new Promise<ToolCallResult>(resolve => {
       let settled = false;

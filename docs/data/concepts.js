@@ -101,7 +101,7 @@ class DjinnEngine&lt;StepExtras, SubStepExtras, Schema&gt; {
       state?: State&lt;Schema&gt;;
       logger?: Logger | LogHandler;
       stream?: EventStream;
-      interactionTimeoutMs?: number;
+      timeoutMs?: number;
     },
   );
 }</code></pre>
@@ -356,17 +356,21 @@ const result = await agent.run({ input: 'What is 19 + 23?' });</code></pre>
   <div class="code-wrap">
     <div class="code-header"><span>Stubs — Agent factory, Toolbox, AgentStore &amp; AgentResult</span><button class="copy-btn">Copy</button></div>
     <pre><code class="lang-ts">// Agent constructor factory:
-// stateless: false (default) =&gt; StatefulAgent (retains history &amp; sessionId)
-// stateless: true            =&gt; StatelessAgent (concurrency-safe per request)
+// stateless: false (default) =&gt; StatefulAgent (store-backed, concurrent per sessionId, defaults to RamStoreAdapter)
+// stateless: true            =&gt; StatelessAgent (ephemeral RAM per run, rejects store &amp; sessionId, returns history)
 const agent = new Agent({
+  id?: string,                                        // required &amp; unique in AgentManager
+  description?: string,                               // short specialist description
   model: LlmModel,                                    // OpenAIModel | GeminiModel | AnthropicModel
   toolbox: Toolbox,                                   // CodeTool | LocalTool | Mcp | Tool
   instructions: string,
   stateless?: boolean,                                // default false
-  store?: AgentStore,                                 // wraps FileStoreAdapter | RamStoreAdapter | RedisStoreAdapter
-  defaultTools?: Toolbox | false,                     // defaults to Agent.defaultTools (clarify, confirm)
+  store?: AgentStore,                                 // StatefulAgent only (defaults to RamStoreAdapter)
+  defaultTools?: Toolbox,                             // defaults to Agent.defaultTools (clarify, confirm)
   maxTurns?: number,                                  // default 6
   maxToolResultBytes?: number,                        // default 24576
+  maxInputBytes?: number,                             // optional pre-flight UTF-8 ceiling (413)
+  maxOutputTokens?: number,                           // optional provider output token cap
 });
 
 type AgentResult =
@@ -427,7 +431,8 @@ createServer(server.nodeHandler()).listen(3001);</code></pre>
     name?: string;
     version?: string;
     requireSession?: boolean;  // default false (stateless); true enables mcp-session-id
-    authorize?: (req: McpHttpRequest) =&gt; boolean | Promise&lt;boolean&gt;;
+    oauth?: McpServerOAuthOptions; // requires authorize
+    authorize?: (req: McpHttpRequest, toolbox: Toolbox) =&gt; boolean | { allow: false } | { allow: true; locals?: Record&lt;string, unknown&gt;; toolbox?: Toolbox } | Promise&lt;...&gt;;
     cors?: boolean | McpCorsOptions;
     maxBodyBytes?: number;
     sessionTimeoutMs?: number;

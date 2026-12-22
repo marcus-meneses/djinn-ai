@@ -53,8 +53,8 @@ export class GeminiModel extends LlmModel {
     };
   }
 
-  protected buildStreamTextRequest(system: string, user: string): Record<string, Json> {
-    return this.buildTextRequest(system, user);
+  protected buildStreamTextRequest(system: string, user: string, maxTokens?: number): Record<string, Json> {
+    return this.buildTextRequest(system, user, maxTokens);
   }
 
   protected extractUsage(body: unknown): Omit<ModelUsage, 'latencyMs'> | undefined {
@@ -153,6 +153,7 @@ export class GeminiModel extends LlmModel {
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
+    maxTokens?: number,
   ): Record<string, Json> {
     const contents: Json[] = [];
     if (actMessages && actMessages.length > 0) {
@@ -199,7 +200,10 @@ export class GeminiModel extends LlmModel {
         })),
       }],
       toolConfig: { functionCallingConfig: { mode: requireTool ? 'ANY' : 'AUTO' } },
-      generationConfig: { temperature: 0 },
+      generationConfig: {
+        temperature: 0,
+        ...(maxTokens === undefined ? {} : { maxOutputTokens: maxTokens }),
+      },
     };
   }
 
@@ -209,8 +213,9 @@ export class GeminiModel extends LlmModel {
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
+    maxTokens?: number,
   ): Record<string, Json> {
-    return this.buildActRequest(system, user, tools, requireTool, actMessages);
+    return this.buildActRequest(system, user, tools, requireTool, actMessages, maxTokens);
   }
 
   protected decodeActResponse(body: unknown): { type: 'tool'; name: string; args: unknown; callId?: string; thoughtSignature?: string } | { type: 'answer'; content: string } {

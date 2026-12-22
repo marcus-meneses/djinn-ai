@@ -1,10 +1,11 @@
-import type { Json, ModelUsage } from '@djinn-ai/core';
-import type { ActMessage, LlmModelOptions } from '../types.js';
+import { DjinnError, type Json, type ModelUsage } from '@djinn-ai/core';
+import type { ActMessage, AnthropicModelOptions } from '../types.js';
 import type { ToolDescription } from '../tools/types.js';
 import { LlmModel, ModelError } from './base.js';
 
 const DEFAULT_ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_MAX_TOKENS = 4096;
+const EPHEMERAL_CACHE_CONTROL: Json = { type: 'ephemeral' };
 
 interface AnthropicMessage {
   role: 'user' | 'assistant';
@@ -22,9 +23,14 @@ function pushAnthropicMessage(messages: AnthropicMessage[], role: 'user' | 'assi
 
 export class AnthropicModel extends LlmModel {
   readonly providerName = 'anthropic';
+  private readonly promptCache: boolean;
 
-  constructor(options: LlmModelOptions) {
+  constructor(options: AnthropicModelOptions) {
     super(options, 'https://api.anthropic.com/v1');
+    if (options.promptCache !== undefined && typeof options.promptCache !== 'boolean') {
+      throw new DjinnError('INVALID_MODEL', 'AnthropicModel promptCache must be a boolean', 400);
+    }
+    this.promptCache = options.promptCache ?? true;
     if (!this.headers.has('anthropic-version')) {
       this.headers.set('anthropic-version', DEFAULT_ANTHROPIC_VERSION);
     }
@@ -51,9 +57,9 @@ export class AnthropicModel extends LlmModel {
     };
   }
 
-  protected buildStreamTextRequest(system: string, user: string): Record<string, Json> {
+  protected buildStreamTextRequest(system: string, user: string, maxTokens?: number): Record<string, Json> {
     return {
-      ...this.buildTextRequest(system, user),
+      ...this.buildTextRequest(system, user, maxTokens),
       stream: true,
     };
   }
@@ -129,16 +135,25 @@ export class AnthropicModel extends LlmModel {
   }
 
   protected buildSelectionRequest(system: string, user: string, tools: readonly { name: string; description: string }[]): Record<string, Json> {
+    const toolDefs: Record<string, Json>[] = tools.map(({ name, description }) => ({
+      name,
+      description,
+      input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    }));
+    if (this.promptCache && toolDefs.length > 0) {
+      toolDefs[toolDefs.length - 1]!.cache_control = EPHEMERAL_CACHE_CONTROL;
+    }
+    const maxTokens = this.effectiveMaxOutputTokens !== undefined
+      ? Math.min(1024, this.effectiveMaxOutputTokens)
+      : 1024;
     return {
       model: this.model,
-      max_tokens: 1024,
-      system,
+      max_tokens: maxTokens,
+      system: this.promptCache
+        ? [{ type: 'text', text: system, cache_control: EPHEMERAL_CACHE_CONTROL }]
+        : system,
       messages: [{ role: 'user', content: user }],
-      tools: tools.map(({ name, description }) => ({
-        name,
-        description,
-        input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false },
-      })),
+      tools: toolDefs,
       tool_choice: { type: 'any', disable_parallel_tool_use: true },
       temperature: 0,
     };
@@ -164,6 +179,7 @@ export class AnthropicModel extends LlmModel {
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
+    maxTokens?: number,
   ): Record<string, Json> {
     const messages: AnthropicMessage[] = [];
     if (actMessages && actMessages.length > 0) {
@@ -193,16 +209,29 @@ export class AnthropicModel extends LlmModel {
     } else {
       messages.push({ role: 'user', content: [{ type: 'text', text: user }] });
     }
+    const toolDefs: Record<string, Json>[] = tools.map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      input_schema: inputSchema,
+    }));
+    if (this.promptCache) {
+      if (toolDefs.length > 0) {
+        toolDefs[toolDefs.length - 1]!.cache_control = EPHEMERAL_CACHE_CONTROL;
+      }
+      const lastMessage = messages.at(-1);
+      const lastBlock = lastMessage?.content.at(-1);
+      if (lastBlock && typeof lastBlock === 'object' && !Array.isArray(lastBlock)) {
+        (lastBlock as Record<string, Json>).cache_control = EPHEMERAL_CACHE_CONTROL;
+      }
+    }
     return {
       model: this.model,
-      max_tokens: DEFAULT_MAX_TOKENS,
-      system,
+      max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS,
+      system: this.promptCache
+        ? [{ type: 'text', text: system, cache_control: EPHEMERAL_CACHE_CONTROL }]
+        : system,
       messages: messages as unknown as Json[],
-      tools: tools.map(({ name, description, inputSchema }) => ({
-        name,
-        description,
-        input_schema: inputSchema,
-      })),
+      tools: toolDefs,
       tool_choice: { type: requireTool ? 'any' : 'auto', disable_parallel_tool_use: true },
       temperature: 0,
     };
@@ -214,9 +243,10 @@ export class AnthropicModel extends LlmModel {
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
+    maxTokens?: number,
   ): Record<string, Json> {
     return {
-      ...this.buildActRequest(system, user, tools, requireTool, actMessages),
+      ...this.buildActRequest(system, user, tools, requireTool, actMessages, maxTokens),
       stream: true,
     };
   }

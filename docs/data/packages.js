@@ -24,14 +24,15 @@ window.DJINN_DOCS.packages = `
     state?: State&lt;Schema&gt;;
     logger?: Logger | LogHandler;
     stream?: EventStream;
-    interactionTimeoutMs?: number; // default 30000
-    maxDelegationDepth?: number;   // default 16
+    timeoutMs?: number;
+    maxSteps?: number;             // default 100
+    interactions?: InteractionStore;
   });
   createSession(opts?: { state?: Partial&lt;Schema&gt; | State&lt;Schema&gt;; sessionId?: string }): Promise&lt;CreateSessionResult&gt;;
-  interact(req: { input: Json; token?: string; onEvent?: StreamHandler }): Promise&lt;InteractionResult&gt;;
-  execute(req: { flow: string | Flow; input?: Json; sessionId?: string; onEvent?: StreamHandler }): Promise&lt;ExecutionResult&gt;;
-  recover(sessionId: string, opts?: { resume?: boolean }): Promise&lt;InteractionResult&gt;;
-  rollback(sessionId: string): Promise&lt;void&gt;;
+  interact(req: { input: Json; token?: string; onEvent?: StreamHandler; signal?: AbortSignal; timeoutMs?: number; locals?: Record&lt;string, unknown&gt; }): Promise&lt;InteractionResult&gt;;
+  execute(req: { flow: string | Flow; input?: Json; sessionId?: string; onEvent?: StreamHandler; signal?: AbortSignal; timeoutMs?: number; locals?: Record&lt;string, unknown&gt; }): Promise&lt;ExecutionResult&gt;;
+  recover(sessionId: string, opts?: { run?: { action: 'retry' } | { action: 'complete'; outcome: StepResult }; retryCompensation?: boolean; locals?: Record&lt;string, unknown&gt; }): Promise&lt;InteractionResult&gt;;
+  rollback(sessionId: string, opts?: { locals?: Record&lt;string, unknown&gt; }): Promise&lt;void&gt;;
   deleteSession(sessionId: string): Promise&lt;void&gt;;
   on(type: StreamEventType | '*', handler: StreamHandler): () =&gt; void;
   middleware(opts?: MiddlewareOptions): DjinnMiddleware;
@@ -43,6 +44,22 @@ window.DJINN_DOCS.packages = `
       <a class="cls-link" href="#cls-DjinnDecision">DjinnDecision</a>
       <a class="cls-link" href="#cls-FlowStore">FlowStore</a>
       <a class="cls-link" href="#cls-State">State</a>
+    </div>
+  </div>
+
+  <div class="class-block" id="cls-RunScope">
+    <h3><code>RunScope</code> — <code>runWithScope</code>, <code>getSignal</code>, <code>getLocals</code>, <code>getRemainingMs</code></h3>
+    <p>Shared module-level <code>AsyncLocalStorage</code> scope automatically entered by <code>interact()</code>, <code>execute()</code>, <code>agent.run()</code>, and <code>McpServer.handle()</code>. Propagates cooperative <code>AbortSignal</code> (plus deadline <code>expiresAt</code>) and read-only transient <code>locals</code> (untyped <code>Record&lt;string, unknown&gt;</code>, frozen <code>{}</code> outside a scope; never serialized, logged, or sent to models).</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Example — Reading getLocals() &amp; getSignal()</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { getLocals, getSignal, runWithScope } from '@djinn-ai/core';
+
+// Entered automatically at the edge:
+await agent.run({ input: 'show my orders', timeoutMs: 15_000, locals: { userId: req.user.id } });
+
+// Read anywhere inside a Step, SubStep, CodeTool, or Dispatcher.resolve():
+const { userId } = getLocals(); // frozen {} outside a scope
+const signal = getSignal();     // combined caller + parent + timeout AbortSignal</code></pre>
     </div>
   </div>
 
@@ -279,7 +296,7 @@ const transcript = await interactions.list(sessionId, { offset: 0, limit: 50 });
     state?: State&lt;Schema&gt;;
     logger?: Logger | LogHandler;
     stream?: EventStream;
-    interactionTimeoutMs?: number;
+    timeoutMs?: number;
   });
   createSession(opts?: CreateSessionOptions&lt;Schema&gt;): Promise&lt;CreateSessionResult&gt;;
   interact(req: Interaction): Promise&lt;InteractionResult&gt;;
@@ -358,12 +375,16 @@ new LocalTool({
       <div class="code-header"><span>Stub — Mcp.provide() &amp; Toolbox</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">const mcp = await Mcp.provide({
   url: 'https://mcp.example.com/mcp',
-  apiKey?: string,
+  apiKey?: string | (() =&gt; string | Promise&lt;string&gt;), // static key or rotating OAuth token getter
   headers?: Record&lt;string, string&gt;,
   prefix?: string,
   timeoutMs?: number,
 });
 await mcp.close();
+
+// Zero-dep OAuth 2.1 helpers (pure fetch + node:crypto):
+// discoverMcpOAuth, registerMcpOAuthClient, createMcpAuthUrl,
+// exchangeMcpOAuthCode, refreshMcpOAuthToken
 
 class Toolbox {
   constructor(entries?: (CodeTool | LocalTool | Tool | Mcp)[]);
@@ -372,7 +393,7 @@ class Toolbox {
   disable(names: readonly string[]): Toolbox; // immutable denylist view
   list(): ToolDescription[];
   describe(name: string): ToolDescription;
-  call(name: string, args?: Record&lt;string, Json&gt;, opts?: { signal?: AbortSignal }): Promise&lt;ToolCallResult&gt;;
+  call(name: string, args?: Record&lt;string, Json&gt;, opts?: { signal?: AbortSignal; locals?: Record&lt;string, unknown&gt; }): Promise&lt;ToolCallResult&gt;;
 }</code></pre>
     </div>
   </div>
@@ -456,21 +477,37 @@ class DecisionError extends DjinnError {
 
   <div class="class-block" id="cls-Agent">
     <h3><code>Agent</code> — <code id="cls-StatefulAgent">StatefulAgent</code> &amp; <code id="cls-StatelessAgent">StatelessAgent</code></h3>
-    <p><code>new Agent(options)</code> returns a <code>StatefulAgent</code> by default (retains history and active <code>sessionId</code>) or a concurrency-safe <code>StatelessAgent</code> when <code>stateless: true</code>. Exposes <code>Agent.defaultTools</code> (built-in suspendable <code>clarify</code> and <code>confirm</code> tools).</p>
+    <p><code>new Agent(options)</code> returns a concurrency-safe, store-backed <code>StatefulAgent</code> by default (defaults to <code>new AgentStore(new RamStoreAdapter())</code>; isolates concurrent users per <code>sessionId</code>) or a truly ephemeral <code>StatelessAgent</code> when <code>stateless: true</code> (rejects <code>store</code>/<code>sessionId</code>, runs in ephemeral RAM, returns <code>history</code>). Exposes <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>).</p>
     <div class="code-wrap">
       <div class="code-header"><span>Stub — Agent, StatefulAgent &amp; StatelessAgent</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">const stateful = new Agent({ model, toolbox, instructions, store?, preModel?, preToolUse?, postToolUse?, postModel?, streamWindowChars? }); // =&gt; StatefulAgent
-const stateless = new Agent({ model, toolbox, instructions, store?, stateless: true, preModel?, preToolUse?, postToolUse?, postModel? });  // =&gt; StatelessAgent
+      <pre><code class="lang-ts">const stateful = new Agent({ id?, description?, model, toolbox, instructions, store?, interactions?, logger?, timeoutMs?, maxInputBytes?, maxOutputTokens?, exposeToolSchemas?, preModel?, preToolUse?, postToolUse?, postModel?, streamWindowChars? }); // =&gt; StatefulAgent
+const stateless = new Agent({ id?, description?, model, toolbox, instructions, stateless: true, logger?, timeoutMs?, maxInputBytes?, maxOutputTokens?, preModel?, preToolUse?, postToolUse?, postModel? }); // =&gt; StatelessAgent
 
 // Built-in suspendable tools (Toolbox instance):
 Agent.defaultTools;                          // clarify + confirm
 Agent.defaultTools.disable(['confirm']);     // clarify only
 
-// Shared methods:
-await agent.run({ input, sessionId?, history?, signal?, maxTurns?, onEvent?, onTurnEnd?, preModel?, preToolUse?, postToolUse?, postModel? });
-await agent.deleteSession(sessionId?);       // lock-safe store deletion
-agent.on(type, handler);
-// StatefulAgent also provides: agent.history, agent.sessionId, agent.reset()</code></pre>
+// Run &amp; lifecycle:
+const res = await stateful.run({ input, sessionId?, signal?, timeoutMs?, maxInputBytes?, maxOutputTokens?, locals?, maxTurns?, onEvent?, onTurnEnd?, preModel?, preToolUse?, postToolUse?, postModel? });
+await stateful.deleteSession(res.value.sessionId); // lock-safe store deletion
+await stateless.run({ input, history?, signal?, timeoutMs?, maxInputBytes?, maxOutputTokens?, locals?, onTurnEnd? });
+agent.on(type, handler);</code></pre>
+    </div>
+  </div>
+
+  <div class="class-block" id="cls-AgentManager">
+    <h3><code>AgentManager</code></h3>
+    <p>Coordinates live multi-agent handoffs across <code>StatefulAgent</code> instances (unique <code>id</code> + shared <code>StoreAdapter</code>) on a single audited <code>sessionId</code>. Dynamically injects a scoped <code>handoff({ to, brief })</code> tool and keeps each specialist's history slice isolated.</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — AgentManager</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">const manager = new AgentManager({
+  agents: [triage, billing],
+  initial: 'triage',
+  handoffs: { triage: ['billing'], billing: ['triage'] },
+  store, interactions?, maxHandoffs?, timeoutMs?, maxInputBytes?, maxOutputTokens?, logger?,
+});
+const res = await manager.run({ input, sessionId?, signal?, timeoutMs?, maxInputBytes?, maxOutputTokens?, locals?, onEvent? });
+await manager.deleteSession(sessionId);</code></pre>
     </div>
   </div>
 
@@ -506,10 +543,24 @@ agent.on(type, handler);
   version: '1.0.0',
   requireSession: false,
   cors: true,
-  authorize: req =&gt; req.headers['authorization'] === \`Bearer \${process.env.MCP_SECRET}\`,
+  oauth: { // optional RFC 9728 metadata (requires authorize)
+    resource: 'https://mcp.myapp.com/mcp',
+    authorizationServers: ['https://auth.myapp.com'],
+    scopesSupported: ['read', 'write'],
+  },
+  authorize: async (req, toolbox) =&gt; {
+    const claims = await verifyJwt(req.headers['authorization']);
+    if (!claims) return false;
+    return {
+      allow: true,
+      locals: { userId: claims.sub },
+      toolbox: claims.role === 'admin' ? toolbox : toolbox.disable(['delete_invoice']),
+    };
+  },
 });
 
 // Mount anywhere:
+app.get('/.well-known/oauth-protected-resource', mcpServer.oauthMetadataMiddleware());
 app.all('/mcp', mcpServer.middleware());         // Express / Connect / Polka
 http.createServer(mcpServer.nodeHandler());      // node:http
 const res = await mcpServer.handle(httpRequest); // Fastify / Koa / Hono / custom</code></pre>

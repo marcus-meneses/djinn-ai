@@ -1,7 +1,15 @@
 export { Agent, StatefulAgent, StatelessAgent } from './agent.js';
+export { AgentManager } from './manager.js';
 export { AgentStore, validateAgentSession } from './store.js';
 export {
   EventStream,
+  Logger,
+  ConsoleLogger,
+  NoopLogger,
+  runWithScope,
+  getSignal,
+  getLocals,
+  getRemainingMs,
   StoreAdapter,
   FileStoreAdapter,
   RamStoreAdapter,
@@ -28,6 +36,7 @@ export type {
   AgentHistoryEntry,
   AgentOptions,
   StatefulAgentOptions,
+  StatelessAgentOptions,
   AgentTurnEndContext,
   AgentRunOptions,
   StatelessAgentRunOptions,
@@ -36,6 +45,12 @@ export type {
   AgentSuspend,
   AgentResult,
 } from './agent.js';
+export type {
+  AgentManagerOptions,
+  AgentManagerRunOptions,
+  AgentManagerResult,
+  AgentManagerSession,
+} from './manager.js';
 export type {
   AgentPreModelContext,
   AgentPreModelResult,
@@ -61,4 +76,10 @@ export type {
   StreamEventType,
   StreamEventByType,
   StreamHandler,
+  LogHandler,
+  LoggerInput,
+  LogEntry,
+  LogLevel,
+  RunLocals,
+  RunScopeOptions,
 } from '@djinn-ai/core';

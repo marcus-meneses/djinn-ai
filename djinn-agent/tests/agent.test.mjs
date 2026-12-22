@@ -523,16 +523,17 @@ test('Agent.defaultTools exposes built-in clarify tool as a real Toolbox and sus
   assert.equal(r1.status, 'suspended');
   assert.equal(r1.value.tool, 'clarify');
   assert.deepEqual(r1.value.args, { question: 'Which dates?' });
-  assert.equal(agent.history.length, 2);
-  assert.equal(agent.history[1].role, 'suspend');
+  assert.ok(r1.value.sessionId);
+  assert.equal(r1.value.history.length, 2);
+  assert.equal(r1.value.history[1].role, 'suspend');
 
-  const r2 = await agent.run({ input: 'May 10-15' });
+  const r2 = await agent.run({ input: 'May 10-15', sessionId: r1.value.sessionId });
   assert.equal(r2.ok, true);
   assert.equal(r2.status, 'suspended');
   assert.equal(r2.value.tool, 'confirm_booking');
   assert.equal(confirmHandlerCalled, false);
 
-  const r3 = await agent.run({ input: 'Yes, confirm' });
+  const r3 = await agent.run({ input: 'Yes, confirm', sessionId: r1.value.sessionId });
   assert.equal(r3.ok, true);
   assert.equal(r3.status, 'completed');
   assert.equal(r3.value.content, 'Booked Lisbon for May 10-15 (FL-Lisbon-May 10-15).');
@@ -542,27 +543,21 @@ test('Agent.defaultTools exposes built-in clarify tool as a real Toolbox and sus
     { role: 'user', content: 'May 10-15' },
   ]);
 
-  // Hydrate a fresh StatefulAgent from saved history
-  const saved = agent.history;
-  const hydrated = new Agent({ model, toolbox, instructions: 'Book flights.', history: saved });
-  assert.deepEqual(hydrated.history, saved);
-  hydrated.reset();
-  assert.deepEqual(hydrated.history, []);
-
-  // Guard against concurrent runs on a StatefulAgent
+  // Concurrent users on the same StatefulAgent run concurrently without AGENT_BUSY
   const slowModel = new OpenAIModel({
     model: 'gpt-test',
     baseURL: 'https://openai.test/v1',
     rateLimit: false,
-    fetch: () => new Promise(resolve => setTimeout(() => resolve(Response.json({ choices: [{ message: { content: 'done' } }] })), 30)),
+    fetch: () => new Promise(resolve => setTimeout(() => resolve(Response.json({ choices: [{ message: { content: 'done' } }] })), 20)),
   });
-  const busyAgent = new Agent({ model: slowModel, toolbox, instructions: 'Help.' });
-  const p1 = busyAgent.run({ input: 'first' });
-  await assert.rejects(
-    () => busyAgent.run({ input: 'second' }),
-    err => err instanceof DjinnError && err.code === 'AGENT_BUSY' && err.statusCode === 409,
-  );
-  await p1;
+  const sharedAgent = new Agent({ model: slowModel, toolbox, instructions: 'Help.' });
+  const [c1, c2] = await Promise.all([
+    sharedAgent.run({ input: 'first' }),
+    sharedAgent.run({ input: 'second' }),
+  ]);
+  assert.equal(c1.ok, true);
+  assert.equal(c2.ok, true);
+  assert.notEqual(c1.value.sessionId, c2.value.sessionId);
 });
 
 test('StatelessAgent supports disabling Agent.defaultTools via Toolbox.disable() and resumes suspended runs via history', async () => {
@@ -702,25 +697,29 @@ test('Agent persists sessions with AgentStore + FileStoreAdapter and resumes via
       fetch: async () => Response.json(replies.shift()),
     });
 
-    // 1. StatelessAgent with store auto-generates sessionId and persists suspended state
-    const agentA = new Agent({ model: makeModel(), toolbox, store, instructions: 'Order coffee.', stateless: true });
+    // 1. StatefulAgent with store auto-generates sessionId and persists suspended state
+    const agentA = new Agent({ model: makeModel(), toolbox, store, instructions: 'Order coffee.' });
     const turn1 = await agentA.run({ input: 'Order a coffee' });
     assert.equal(turn1.ok, true);
     assert.equal(turn1.status, 'suspended');
     assert.ok(turn1.value.sessionId);
 
-    // 2. Fresh StatelessAgent instance resumes from disk using sessionId
-    const agentB = new Agent({ model: makeModel(), toolbox, store, instructions: 'Order coffee.', stateless: true });
+    // 2. Fresh StatefulAgent instance resumes from disk using sessionId
+    const agentB = new Agent({ model: makeModel(), toolbox, store, instructions: 'Order coffee.' });
     const turn2 = await agentB.run({ input: 'large', sessionId: turn1.value.sessionId });
     assert.equal(turn2.ok, true);
     assert.equal(turn2.status, 'completed');
     assert.equal(turn2.value.sessionId, turn1.value.sessionId);
     assert.equal(turn2.value.content, 'Ordered a large coffee.');
 
-    // 3. Rejects mixing explicit history with store, or sessionId without store
+    // 3. Rejects mixing explicit history with StatefulAgent, and rejects store/sessionId on StatelessAgent
     await assert.rejects(
       () => agentB.run({ input: 'hi', history: [] }),
       err => err instanceof DjinnError && err.code === 'INVALID_AGENT_RUN',
+    );
+    assert.throws(
+      () => new Agent({ model: makeModel(), toolbox, store, instructions: 'Order coffee.', stateless: true }),
+      err => err instanceof DjinnError && err.code === 'INVALID_AGENT',
     );
     const noStoreAgent = new Agent({ model: makeModel(), toolbox, instructions: 'Order coffee.', stateless: true });
     await assert.rejects(
@@ -728,7 +727,7 @@ test('Agent persists sessions with AgentStore + FileStoreAdapter and resumes via
       err => err instanceof DjinnError && err.code === 'INVALID_AGENT_RUN',
     );
 
-    // 4. StatefulAgent with store tracks sessionId and resets cleanly
+    // 4. StatefulAgent auto-generates independent sessionIds when omitted
     const statefulReplies = [
       { choices: [{ message: { content: 'First session.' } }] },
       { choices: [{ message: { content: 'Second session.' } }] },
@@ -742,14 +741,11 @@ test('Agent persists sessions with AgentStore + FileStoreAdapter and resumes via
     const stateful = new Agent({ model: statefulModel, toolbox, store, instructions: 'Chat.' });
     const s1 = await stateful.run({ input: 'hello' });
     assert.equal(s1.ok, true);
-    assert.ok(stateful.sessionId);
-    const firstSid = stateful.sessionId;
-    stateful.reset();
-    assert.equal(stateful.sessionId, undefined);
+    assert.ok(s1.value.sessionId);
     const s2 = await stateful.run({ input: 'new chat' });
     assert.equal(s2.ok, true);
-    assert.ok(stateful.sessionId);
-    assert.notEqual(stateful.sessionId, firstSid);
+    assert.ok(s2.value.sessionId);
+    assert.notEqual(s2.value.sessionId, s1.value.sessionId);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -802,8 +798,7 @@ test('Agent aggregates token usage across turns, emits model.usage, and works wi
 
   assert.equal(adapter.size, 1);
   const sid = res.value.sessionId;
-  await agent.deleteSession();
-  assert.equal(agent.sessionId, undefined);
+  await agent.deleteSession(sid);
   assert.deepEqual(agent.history, []);
   assert.equal(adapter.size, 0);
   assert.equal(await store.load(sid), null);
@@ -991,7 +986,6 @@ test('StatefulAgent.compact() rejects empty history and orphaned tool_result ent
     model,
     toolbox: new Toolbox([dummyTool]),
     instructions: 'Respond.',
-    history: [{ role: 'user', content: 'hello' }, { role: 'assistant', content: 'hi' }],
   });
 
   // 1. Empty array rejected
@@ -1034,11 +1028,11 @@ test('StatefulAgent.compact() rejects empty history and orphaned tool_result ent
     err => err instanceof DjinnError && err.code === 'INVALID_COMPACTION',
   );
 
-  // Existing history must remain intact
-  assert.deepEqual(agent.history, [
-    { role: 'user', content: 'hello' },
-    { role: 'assistant', content: 'hi' },
-  ]);
+  // 6. Calling compact() with valid history outside an active run() throws AGENT_NOT_RUNNING
+  assert.throws(
+    () => agent.compact([{ role: 'user', content: 'hello' }]),
+    err => err instanceof DjinnError && err.code === 'AGENT_NOT_RUNNING',
+  );
 });
 
 test('Disabling a custom compaction tool via toolbox.disable() prevents compaction with zero overhead', async () => {
@@ -1086,7 +1080,7 @@ test('Disabling a custom compaction tool via toolbox.disable() prevents compacti
   assert.equal(compactedEvents.length, 0);
 });
 
-test('StatelessAgent supports per-request turn-boundary compaction via onTurnEnd', async () => {
+test('StatefulAgent supports per-request turn-boundary compaction via onTurnEnd', async () => {
   const { CodeTool } = await import('@djinn-ai/llm');
   const adapter = new RamStoreAdapter();
   const store = new AgentStore(adapter);
@@ -1130,7 +1124,6 @@ test('StatelessAgent supports per-request turn-boundary compaction via onTurnEnd
     defaultTools: Agent.defaultTools.disable(['clarify', 'confirm']),
     instructions: 'Look up item status.',
     store,
-    stateless: true,
   });
 
   const compactedEvents = [];
@@ -1333,7 +1326,7 @@ test('Agent records completed and suspended turns automatically into Interaction
   assert.equal(r1.status, 'suspended');
   const sid = r1.value.sessionId;
 
-  const r2 = await agent.run({ input: 'Lisbon' });
+  const r2 = await agent.run({ input: 'Lisbon', sessionId: sid });
   assert.equal(r2.ok, true);
   assert.equal(r2.status, 'completed');
 
@@ -1350,6 +1343,6 @@ test('Agent records completed and suspended turns automatically into Interaction
   assert.equal(log[3].content, 'Weather in Lisbon is sunny.');
   assert.equal(log[3].status, 'completed');
 
-  await agent.deleteSession();
+  await agent.deleteSession(sid);
   assert.equal(await interactions.count(sid), 0);
 });

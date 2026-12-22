@@ -33,7 +33,9 @@ import type {
 } from './types.js';
 import { DjinnError } from './errors.js';
 import { matchesSensitiveEscape } from './escape.js';
+import { getSignal, runWithScope, validateLocals, validateTimeoutMs } from './scope.js';
 import { FlowStore } from '../storage/flow-store.js';
+import { RamStoreAdapter } from '../storage/ram-store-adapter.js';
 import { InteractionStore } from '../storage/interaction-store.js';
 import { assertJson, validateFlowSession, validateId } from './validation.js';
 import { Diagnostics } from './diagnostics.js';
@@ -62,7 +64,7 @@ export class DjinnEngine<
   private readonly store: FlowStore;
   private readonly interactions: InteractionStore | undefined;
   private readonly ttl: number;
-  private readonly interactionTimeoutMs: number | undefined;
+  private readonly timeoutMs: number | undefined;
   private readonly maxSteps: number;
   private readonly conversationLimit: number;
   private readonly initialState: State<StateSchema>;
@@ -88,15 +90,12 @@ export class DjinnEngine<
     this.adapter = typeof adapterOrFactory === 'function'
       ? adapterOrFactory({ deadline: this.deadline, logs: this.logs, stream: this.stream })
       : adapterOrFactory;
-    this.store = options.store ?? new FlowStore();
+    this.store = options.store ?? new FlowStore(new RamStoreAdapter());
     if (options.interactions !== undefined && !(options.interactions instanceof InteractionStore)) {
       throw new DjinnError('INVALID_CONFIGURATION', 'interactions must be an InteractionStore instance', 400);
     }
     this.interactions = options.interactions;
-    this.interactionTimeoutMs = options.interactionTimeoutMs;
-    if (this.interactionTimeoutMs !== undefined && (!Number.isSafeInteger(this.interactionTimeoutMs) || this.interactionTimeoutMs <= 0 || this.interactionTimeoutMs > 2_147_483_647)) {
-      throw new DjinnError('INVALID_CONFIGURATION', 'Interaction timeout must be a positive integer up to 2147483647', 400);
-    }
+    this.timeoutMs = validateTimeoutMs(options.timeoutMs, 'INVALID_CONFIGURATION', 'timeoutMs');
     this.ttl = options.tokenTtlMs ?? 30 * 60_000;
     this.maxSteps = options.maxSteps ?? 100;
     this.conversationLimit = options.conversationLimit ?? 20;
@@ -137,11 +136,17 @@ export class DjinnEngine<
   }
 
   async interact(request: Interaction): Promise<InteractionResult> {
+    const effectiveTimeout = request?.timeoutMs !== undefined
+      ? validateTimeoutMs(request.timeoutMs, 'INVALID_REQUEST', 'timeoutMs')
+      : this.timeoutMs;
     return this.stream.run(request?.onEvent, () => this.logs.run({ interactionId: randomUUID() }, async () => {
       const started = Date.now();
       this.logs.emit('debug', 'interaction.received', { hasContinuation: typeof request?.token === 'string' });
       try {
-        const result = await this.deadline.run(this.interactionTimeoutMs, () => this.interactInternal(request));
+        const result = await runWithScope(
+          { signal: request?.signal, timeoutMs: effectiveTimeout, locals: request?.locals },
+          ({ timeoutSignal }) => this.interactInternal(request, () => getSignal().aborted && !(timeoutSignal?.aborted ?? false)),
+        );
         this.logs.emit(result.error ? 'warn' : 'info', 'interaction.completed', { sessionId: result.sessionId, status: result.status, outcome: result.outcome, durationMs: Date.now() - started });
         return result;
       } catch (error) {
@@ -155,7 +160,7 @@ export class DjinnEngine<
     }));
   }
 
-  private async interactInternal(request: Interaction): Promise<InteractionResult> {
+  private async interactInternal(request: Interaction, isExternalAbort: () => boolean): Promise<InteractionResult> {
     if (!request || !('input' in request)) throw new DjinnError('INVALID_REQUEST', 'An input field is required', 400);
     assertJson(request.input);
     const id = request.token !== undefined ? parseTokenSessionId(request.token) : randomUUID();
@@ -191,24 +196,30 @@ export class DjinnEngine<
       if (shieldSensitive) {
         this.logs.emit('info', 'flow.selected', { selectedFlow: null, activeFlow: session.active?.flow ?? null, sensitive: true });
         this.stream.emit({ type: 'flow.selected', flow: session.active?.flow ?? null, decision: 'continue' });
-        await this.runSteps(session, undefined, request.input);
+        await this.runSteps(session, undefined, request.input, isExternalAbort);
         return this.issue(session, true, '[redacted]', true);
       }
       if (escapedSensitive) {
         this.logs.emit('info', 'sensitive.escaped', { activeFlow: session.active?.flow ?? null });
       }
       if (!resumedCompensation && !await this.select(session)) return this.issue(session, true, request.input);
-      await this.runSteps(session);
+      await this.runSteps(session, undefined, undefined, isExternalAbort);
       return this.issue(session, true, request.input);
     }));
   }
 
   async execute(request: Execution<StepExtras, SubStepExtras, StateSchema>): Promise<ExecutionResult> {
+    const effectiveTimeout = request?.timeoutMs !== undefined
+      ? validateTimeoutMs(request.timeoutMs, 'INVALID_REQUEST', 'timeoutMs')
+      : this.timeoutMs;
     return this.stream.run(request?.onEvent, () => this.logs.run({ interactionId: randomUUID() }, async () => {
       const started = Date.now();
       this.logs.emit('debug', 'execution.received', { hasSessionId: typeof request?.sessionId === 'string' });
       try {
-        const result = await this.deadline.run(this.interactionTimeoutMs, () => this.executeInternal(request));
+        const result = await runWithScope(
+          { signal: request?.signal, timeoutMs: effectiveTimeout, locals: request?.locals },
+          ({ timeoutSignal }) => this.executeInternal(request, () => getSignal().aborted && !(timeoutSignal?.aborted ?? false)),
+        );
         this.logs.emit('info', 'execution.completed', { sessionId: result.sessionId, status: result.status, durationMs: Date.now() - started });
         return result;
       } catch (error) {
@@ -222,7 +233,7 @@ export class DjinnEngine<
     }));
   }
 
-  private async executeInternal(request: Execution<StepExtras, SubStepExtras, StateSchema>): Promise<ExecutionResult> {
+  private async executeInternal(request: Execution<StepExtras, SubStepExtras, StateSchema>, isExternalAbort: () => boolean): Promise<ExecutionResult> {
     if (!request || typeof request !== 'object' || !('flow' in request)) {
       throw new DjinnError('INVALID_REQUEST', 'A flow field is required', 400);
     }
@@ -278,7 +289,7 @@ export class DjinnEngine<
       session.output = null;
       session.error = null;
       await this.save(session);
-      await this.runSteps(session, targetFlow);
+      await this.runSteps(session, targetFlow, undefined, isExternalAbort);
       const lastRecord = executedFrame.history.at(-1);
       return {
         sessionId: session.id,
@@ -339,7 +350,9 @@ export class DjinnEngine<
    */
   async recover(id: string, options: RecoveryOptions = {}): Promise<InteractionResult> {
     validateId(id);
-    return this.logs.run({ sessionId: id, recoveryId: randomUUID() }, () => this.store.exclusive(id, async () => {
+    validateLocals(options.locals, 'INVALID_REQUEST');
+    return runWithScope({ locals: options.locals }, () =>
+      this.logs.run({ sessionId: id, recoveryId: randomUUID() }, () => this.store.exclusive(id, async () => {
       this.logs.emit('warn', 'recovery.started', { runAction: options.run?.action ?? null, retryCompensation: options.retryCompensation ?? false });
       const session = await this.load(id);
       const last = session.active?.history.at(-1);
@@ -372,7 +385,7 @@ export class DjinnEngine<
       const result = await this.issue(session);
       this.logs.emit('info', 'recovery.completed', { status: session.status });
       return result;
-    }));
+    })));
   }
 
   /** Programmatically rolls back the active flow in a session, executing step undos in reverse order. */
@@ -389,16 +402,19 @@ export class DjinnEngine<
     }));
   }
 
-  async rollback(sessionId: string): Promise<void> {
+  async rollback(sessionId: string, options: { locals?: Record<string, unknown> } = {}): Promise<void> {
     validateId(sessionId);
-    return this.logs.run({ sessionId, action: 'rollback' }, () =>
-      this.store.exclusive(sessionId, async () => {
-        const session = await this.load(sessionId, 'SESSION_NOT_FOUND', 404);
-        if (!session.active) return;
-        session.phase = 'compensation';
-        await this.save(session);
-        await this.compensate(session);
-      }),
+    validateLocals(options.locals, 'INVALID_REQUEST');
+    return runWithScope({ locals: options.locals }, () =>
+      this.logs.run({ sessionId, action: 'rollback' }, () =>
+        this.store.exclusive(sessionId, async () => {
+          const session = await this.load(sessionId, 'SESSION_NOT_FOUND', 404);
+          if (!session.active) return;
+          session.phase = 'compensation';
+          await this.save(session);
+          await this.compensate(session);
+        }),
+      ),
     );
   }
 
@@ -925,7 +941,7 @@ export class DjinnEngine<
 
   private async withCancelContext(
     session: FlowSession,
-    reason: 'rollback' | 'interrupted' | 'restarted' | 'failed',
+    reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' | 'aborted',
     interruptedBy: string | null,
     stepId: string,
     instructions: string | undefined,
@@ -999,6 +1015,7 @@ export class DjinnEngine<
     session: FlowSession,
     extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
     transientInput?: Json,
+    isExternalAbort: () => boolean = () => false,
   ): Promise<void> {
     let pendingTransientInput = transientInput;
     if (session.phase === 'compensation') {
@@ -1103,6 +1120,17 @@ export class DjinnEngine<
         record.status = 'retry';
         await this.fail(session, 'INTERACTION_TIMEOUT', 'recovery_required');
       }
+      if (isExternalAbort()) {
+        record.status = 'aborted';
+        session.lastInteraction = { outcome: 'aborted', error: null };
+        session.phase = 'compensation';
+        await this.save(session);
+        this.logs.emit('info', 'step.aborted', { flowId: frame.flow, stepId: record.step, executionId: record.id });
+        await runWithScope({ inheritSignal: false, inheritLocals: true, timeoutMs: this.timeoutMs }, () =>
+          this.compensate(session, 'aborted', null, extraFlow),
+        );
+        return;
+      }
       const started = Date.now();
       const stepData = { flowId: frame.flow, stepId: record.step, executionId: record.id };
       this.logs.emit('debug', 'step.started', stepData);
@@ -1110,12 +1138,32 @@ export class DjinnEngine<
       const stepInput = pendingTransientInput;
       pendingTransientInput = undefined;
       let result: StepResult;
+      let stepThrew: unknown = undefined;
+      let didThrow = false;
       try {
         result = await this.logs.run(stepData, () => this.withContext(session, record, context => step.onExecute(context), extraFlow, stepInput));
-        this.validateTransition(session, result, extraFlow);
-        assertJson(session.state);
+        if (!isExternalAbort()) {
+          this.validateTransition(session, result, extraFlow);
+          assertJson(session.state);
+        }
       } catch (error) {
-        this.logs.emit('error', 'step.failed', { ...stepData, code: error instanceof DjinnError ? error.code : 'STEP_FAILED', durationMs: Date.now() - started });
+        didThrow = true;
+        stepThrew = error;
+        result = undefined as unknown as StepResult;
+      }
+      if (isExternalAbort()) {
+        record.status = 'aborted';
+        session.lastInteraction = { outcome: 'aborted', error: null };
+        session.phase = 'compensation';
+        await this.save(session);
+        this.logs.emit('info', 'step.aborted', { ...stepData, durationMs: Date.now() - started });
+        await runWithScope({ inheritSignal: false, inheritLocals: true, timeoutMs: this.timeoutMs }, () =>
+          this.compensate(session, 'aborted', null, extraFlow),
+        );
+        return;
+      }
+      if (didThrow) {
+        this.logs.emit('error', 'step.failed', { ...stepData, code: stepThrew instanceof DjinnError ? stepThrew.code : 'STEP_FAILED', durationMs: Date.now() - started });
         record.status = 'failed'; await this.fail(session, 'STEP_FAILED', 'failed'); return;
       }
       if (result.type === 'fail') {
@@ -1160,7 +1208,7 @@ export class DjinnEngine<
 
   private async compensate(
     session: FlowSession,
-    reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' = 'rollback',
+    reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' | 'aborted' = 'rollback',
     interruptedBy: string | null = null,
     extraFlow?: Flow<StepExtras, SubStepExtras, StateSchema>,
     delegatedReturnValue?: Json,
@@ -1250,7 +1298,7 @@ export class DjinnEngine<
       session.active.status = 'active';
       session.status = 'waiting';
     } else {
-      session.status = reason === 'failed' ? 'idle' : 'completed';
+      session.status = reason === 'failed' || reason === 'aborted' ? 'idle' : 'completed';
     }
     session.phase = null;
     await this.save(session);

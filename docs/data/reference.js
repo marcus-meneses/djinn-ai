@@ -36,12 +36,12 @@ window.DJINN_DOCS.reference = `
     <p>Emitted when a parent frame delegates to a child flow/step and when control returns to the parent's <code>next</code> step.</p>
   </div>
 
-  <div class="event-card ref-item" data-search="rollback.start rollback.end compensation undo failed interrupted restarted">
+  <div class="event-card ref-item" data-search="rollback.start rollback.end compensation undo failed interrupted restarted aborted">
     <div class="event-card-head">
       <code>rollback.start</code> / <code>rollback.end</code>
       <span class="badge badge-core">DjinnEngine</span>
     </div>
-    <code>{ type: 'rollback.start' | 'rollback.end', flow: string, reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' }</code>
+    <code>{ type: 'rollback.start' | 'rollback.end', flow: string, reason: 'rollback' | 'interrupted' | 'restarted' | 'failed' | 'aborted' }</code>
     <p>Emitted around reverse <code>onUndo</code> compensation sweeps.</p>
   </div>
 

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   DjinnError,
+  runWithScope,
+  validateLocals,
   type Json,
   type LogEntry,
   type LoggerInput,
@@ -26,17 +28,48 @@ const DEFAULT_CORS_ALLOW_HEADERS = [
   'mcp-protocol-version',
 ] as const;
 
+const OAUTH_METADATA_PATH = '/.well-known/oauth-protected-resource';
+
 export interface McpCorsOptions {
   origin?: string;
   allowHeaders?: readonly string[];
   maxAgeSeconds?: number;
 }
 
+export interface McpServerOAuthOptions {
+  /** Public canonical URL of this MCP resource (e.g. 'https://mcp.myapp.com/mcp'). */
+  resource: string;
+  /** One or more OAuth 2.1 Authorization Server issuer URLs (e.g. ['https://auth.myapp.com']). */
+  authorizationServers: readonly string[];
+  /** Optional list of supported OAuth scopes. */
+  scopesSupported?: readonly string[];
+  /** Optional custom metadata URL (defaults to `${new URL(resource).origin}/.well-known/oauth-protected-resource`). */
+  resourceMetadataUrl?: string;
+}
+
+export type McpAuthorizeResult =
+  | boolean
+  | { readonly allow: false }
+  | {
+      readonly allow: true;
+      readonly locals?: Record<string, unknown>;
+      readonly toolbox?: Toolbox;
+    };
+
+export type McpAuthorizeFn = (
+  request: McpHttpRequest,
+  toolbox: Toolbox,
+) => McpAuthorizeResult | Promise<McpAuthorizeResult>;
+
 export interface McpHttpRequest {
   method: string;
   headers: Record<string, string | undefined>;
+  /** Optional request path (e.g. `/.well-known/oauth-protected-resource` or `/mcp`). */
+  path?: string;
   body?: unknown;
   signal?: AbortSignal;
+  /** Optional transient per-request caller locals (overridden by keys returned from `authorize`). */
+  locals?: Record<string, unknown>;
 }
 
 export interface McpHttpResponse {
@@ -64,17 +97,15 @@ export type McpNodeHandler = (
   res: ServerResponse,
 ) => Promise<void>;
 
-export interface McpServerOptions {
+interface McpServerBaseOptions {
   /** Toolbox or array of Djinn tools/providers (CodeTool, LocalTool, Tool, Mcp) to expose over MCP. */
   toolbox: Toolbox | readonly ToolboxEntry[];
   /** Server name advertised in MCP initialize responses. Defaults to "djinn-mcp-server". */
   name?: string;
   /** Server version advertised in MCP initialize responses. Defaults to "0.1.0". */
   version?: string;
-  /** MCP protocol version advertised in initialize responses. Defaults to "2025-03-26". */
+  /** MCP protocol version advertised in initialize responses. Defaults to "2025-06-18". */
   protocolVersion?: string;
-  /** Optional authorization hook evaluated before handling POST/DELETE requests. Return false to reject with 401. */
-  authorize?: (request: McpHttpRequest) => boolean | Promise<boolean>;
   /** When true, tools/list, tools/call, and ping require an active mcp-session-id from initialize. Defaults to false. */
   requireSession?: boolean;
   /** Enable CORS headers and OPTIONS preflight handling. Pass true for "*" or an McpCorsOptions object. */
@@ -83,6 +114,77 @@ export interface McpServerOptions {
   maxBodyBytes?: number;
   /** Optional Djinn logger for operational diagnostics. */
   logger?: LoggerInput;
+}
+
+export type McpServerOptions =
+  | (McpServerBaseOptions & {
+      oauth?: undefined;
+      /** Optional authorization hook evaluated before handling POST/DELETE requests. Return false to reject with 401. */
+      authorize?: McpAuthorizeFn;
+    })
+  | (McpServerBaseOptions & {
+      /** RFC 9728 OAuth 2.1 Protected Resource Metadata configuration. Requires `authorize`. */
+      oauth: McpServerOAuthOptions;
+      /** Mandatory authorization hook when `oauth` is configured. */
+      authorize: McpAuthorizeFn;
+    });
+
+interface NormalizedOAuth {
+  resource: string;
+  authorizationServers: string[];
+  scopesSupported?: string[];
+  resourceMetadataUrl: string;
+  metadataPath: string;
+}
+
+function validateOAuthUrl(value: unknown, label: string): URL {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new DjinnError('INVALID_MCP_SERVER', `McpServer ${label} must be a valid http or https URL`, 400);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new DjinnError('INVALID_MCP_SERVER', `McpServer ${label} must be a valid http or https URL`, 400);
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+    throw new DjinnError('INVALID_MCP_SERVER', `McpServer ${label} must be an http or https URL without embedded credentials`, 400);
+  }
+  return parsed;
+}
+
+function resolveOAuth(oauth: McpServerOAuthOptions | undefined, hasAuthorize: boolean): NormalizedOAuth | undefined {
+  if (oauth === undefined) return undefined;
+  if (!hasAuthorize) {
+    throw new DjinnError('INVALID_MCP_SERVER', 'authorize is required when oauth is configured', 400);
+  }
+  if (!isPlainObject(oauth)) {
+    throw new DjinnError('INVALID_MCP_SERVER', 'McpServer oauth must be an object', 400);
+  }
+  const resourceUrl = validateOAuthUrl(oauth.resource, 'oauth.resource');
+  if (!Array.isArray(oauth.authorizationServers) || oauth.authorizationServers.length === 0) {
+    throw new DjinnError('INVALID_MCP_SERVER', 'McpServer oauth.authorizationServers must be a nonempty array of URLs', 400);
+  }
+  const authorizationServers = oauth.authorizationServers.map((s, i) =>
+    validateOAuthUrl(s, `oauth.authorizationServers[${i}]`).href.replace(/\/+$/, ''),
+  );
+  let scopesSupported: string[] | undefined;
+  if (oauth.scopesSupported !== undefined) {
+    if (!Array.isArray(oauth.scopesSupported) || !oauth.scopesSupported.every(s => typeof s === 'string' && s.trim())) {
+      throw new DjinnError('INVALID_MCP_SERVER', 'McpServer oauth.scopesSupported must be an array of nonempty strings', 400);
+    }
+    scopesSupported = oauth.scopesSupported.map(s => s.trim());
+  }
+  const metadataUrl = oauth.resourceMetadataUrl !== undefined
+    ? validateOAuthUrl(oauth.resourceMetadataUrl, 'oauth.resourceMetadataUrl')
+    : new URL(OAUTH_METADATA_PATH, resourceUrl.origin);
+  return {
+    resource: resourceUrl.href,
+    authorizationServers,
+    ...(scopesSupported ? { scopesSupported } : {}),
+    resourceMetadataUrl: metadataUrl.href,
+    metadataPath: metadataUrl.pathname,
+  };
 }
 
 interface NormalizedCors {
@@ -233,7 +335,8 @@ export class McpServer {
   readonly version: string;
   readonly protocolVersion: string;
   private readonly toolbox: Toolbox;
-  private readonly authorize: ((request: McpHttpRequest) => boolean | Promise<boolean>) | undefined;
+  private readonly authorize: McpAuthorizeFn | undefined;
+  private readonly oauth: NormalizedOAuth | undefined;
   private readonly requireSession: boolean;
   private readonly cors: NormalizedCors | undefined;
   private readonly maxBodyBytes: number;
@@ -268,6 +371,7 @@ export class McpServer {
     this.version = version.trim();
     this.protocolVersion = protocolVersion.trim();
     this.authorize = options.authorize;
+    this.oauth = resolveOAuth(options.oauth, typeof options.authorize === 'function');
     this.requireSession = options.requireSession === true;
     this.cors = resolveCors(options.cors);
     this.maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
@@ -308,12 +412,24 @@ export class McpServer {
   async handle(request: McpHttpRequest): Promise<McpHttpResponse> {
     const method = typeof request.method === 'string' ? request.method.toUpperCase() : '';
     const headers = normalizeHeaders(request.headers ?? {});
+    const path = typeof request.path === 'string' ? request.path.split('?')[0] : undefined;
+    validateLocals(request.locals, 'INVALID_REQUEST');
     const normalizedRequest: McpHttpRequest = {
       method,
       headers,
+      ...(path !== undefined ? { path } : {}),
       ...(request.body !== undefined ? { body: request.body } : {}),
       ...(request.signal ? { signal: request.signal } : {}),
+      ...(request.locals ? { locals: request.locals } : {}),
     };
+
+    if (
+      this.oauth &&
+      method === 'GET' &&
+      (path === OAUTH_METADATA_PATH || path === this.oauth.metadataPath)
+    ) {
+      return this.buildOAuthMetadataResponse();
+    }
 
     if (method === 'OPTIONS') {
       if (this.cors) {
@@ -329,22 +445,49 @@ export class McpServer {
       };
     }
 
+    let requestToolbox = this.toolbox;
+    let mergedLocals: Record<string, unknown> | undefined = request.locals ? { ...request.locals } : undefined;
+
     if (this.authorize) {
-      let allowed = false;
+      let authResult: McpAuthorizeResult = false;
       try {
-        allowed = Boolean(await this.authorize(normalizedRequest));
+        authResult = await this.authorize(normalizedRequest, this.toolbox);
       } catch (err) {
         this.log('warn', 'mcp.authorize.error', {
           error: err instanceof Error ? err.message : String(err),
         });
-        allowed = false;
+        authResult = false;
       }
+      const allowed = typeof authResult === 'boolean'
+        ? authResult
+        : Boolean(authResult && typeof authResult === 'object' && authResult.allow === true);
       if (!allowed) {
+        const unauthHeaders: Record<string, string> = {
+          'content-type': 'application/json; charset=utf-8',
+        };
+        if (this.oauth) {
+          const scopePart = this.oauth.scopesSupported?.length
+            ? `, scope="${this.oauth.scopesSupported.join(' ')}"`
+            : '';
+          unauthHeaders['www-authenticate'] = `Bearer resource_metadata="${this.oauth.resourceMetadataUrl}"${scopePart}`;
+        }
         return {
           status: 401,
-          headers: this.buildHeaders({ 'content-type': 'application/json; charset=utf-8' }),
+          headers: this.buildHeaders(unauthHeaders),
           body: rpcError(null, -32001, 'Unauthorized'),
         };
+      }
+      if (typeof authResult === 'object' && authResult !== null && authResult.allow === true) {
+        if (authResult.toolbox !== undefined) {
+          if (!(authResult.toolbox instanceof Toolbox)) {
+            throw new DjinnError('INVALID_MCP_SERVER', 'authorize() toolbox must be a Toolbox instance', 500);
+          }
+          requestToolbox = authResult.toolbox;
+        }
+        if (authResult.locals !== undefined) {
+          validateLocals(authResult.locals, 'INVALID_REQUEST');
+          mergedLocals = { ...(mergedLocals ?? {}), ...authResult.locals };
+        }
       }
     }
 
@@ -379,7 +522,38 @@ export class McpServer {
       };
     }
 
-    return this.dispatchRpc(parsed.rpc, headers['mcp-session-id']?.trim(), request.signal);
+    return runWithScope(
+      { signal: request.signal, locals: mergedLocals },
+      ({ signal }) => this.dispatchRpc(parsed.rpc, headers['mcp-session-id']?.trim(), signal, requestToolbox),
+    );
+  }
+
+  /**
+   * Returns a dedicated Express/Connect middleware serving RFC 9728 OAuth 2.1 Protected Resource Metadata.
+   * Mount at `app.get('/.well-known/oauth-protected-resource', server.oauthMetadataMiddleware())` when
+   * `server.middleware()` itself is mounted under a subpath such as `/mcp`.
+   */
+  oauthMetadataMiddleware(): McpMiddleware {
+    if (!this.oauth) {
+      throw new DjinnError('INVALID_MCP_SERVER', 'oauthMetadataMiddleware() requires oauth to be configured', 400);
+    }
+    return (_req: McpMiddlewareRequest, res: McpMiddlewareResponse): void => {
+      this.writeResponse(res, this.buildOAuthMetadataResponse());
+    };
+  }
+
+  private buildOAuthMetadataResponse(): McpHttpResponse {
+    const oauth = this.oauth!;
+    return {
+      status: 200,
+      headers: this.buildHeaders({ 'content-type': 'application/json; charset=utf-8' }),
+      body: {
+        resource: oauth.resource,
+        authorization_servers: oauth.authorizationServers,
+        bearer_methods_supported: ['header'],
+        ...(oauth.scopesSupported ? { scopes_supported: oauth.scopesSupported } : {}),
+      },
+    };
   }
 
   /** Returns a standard `node:http` request listener compatible with `http.createServer()`. */
@@ -443,6 +617,7 @@ export class McpServer {
       const response = await this.handle({
         method,
         headers,
+        ...(req.url ? { path: req.url } : {}),
         ...(body !== undefined ? { body } : {}),
         signal: controller.signal,
       });
@@ -476,7 +651,9 @@ export class McpServer {
     const out: Record<string, string> = { ...base };
     if (this.cors) {
       out['access-control-allow-origin'] = this.cors.origin;
-      out['access-control-expose-headers'] = 'mcp-session-id';
+      out['access-control-expose-headers'] = this.oauth
+        ? 'mcp-session-id, www-authenticate'
+        : 'mcp-session-id';
       if (isPreflight) {
         out['access-control-allow-methods'] = 'POST, DELETE, OPTIONS';
         out['access-control-allow-headers'] = this.cors.allowHeaders;
@@ -545,6 +722,7 @@ export class McpServer {
     rpc: JsonRpcRequest,
     sessionId: string | undefined,
     signal: AbortSignal | undefined,
+    toolbox: Toolbox = this.toolbox,
   ): Promise<McpHttpResponse> {
     const id = rpc.id === undefined ? null : rpc.id;
     const isNotification = rpc.id === undefined;
@@ -608,7 +786,7 @@ export class McpServer {
     }
 
     if (rpc.method === 'tools/list') {
-      const tools = this.toolbox.list().map(tool => ({
+      const tools = toolbox.list().map(tool => ({
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema as unknown as Json,
@@ -639,7 +817,7 @@ export class McpServer {
           body: rpcError(id, -32602, 'Invalid params: tool arguments must be an object'),
         };
       }
-      if (!this.toolbox.has(toolName)) {
+      if (!toolbox.has(toolName)) {
         return {
           status: 200,
           headers: jsonHeaders(sessionHeader),
@@ -649,7 +827,7 @@ export class McpServer {
 
       const callOptions: ToolCallOptions = signal ? { signal } : {};
       try {
-        const result = await this.toolbox.call(
+        const result = await toolbox.call(
           toolName,
           rawArgs as Record<string, Json>,
           callOptions,

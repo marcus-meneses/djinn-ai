@@ -15,7 +15,7 @@ window.DJINN_DOCS.overview = `
   <div class="grid">
     <a class="card" href="#pkg-core" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/core <span class="badge badge-core">0 deps</span></div>
-      <p>Crash-safe <code>DjinnEngine</code> state machine, typed <code>State&lt;Schema&gt;</code>, <code>Flow</code> / <code>Step</code> / <code>SubStep</code>, <code>StoreAdapter</code>, <code>FileStoreAdapter</code>, <code>RamStoreAdapter</code>, <code>RedisStoreAdapter</code>, <code>FlowStore</code>, <code>MemoryStore</code>, <code>InteractionStore</code>, and <code>EventStream</code>.</p>
+      <p>Crash-safe <code>DjinnEngine</code> state machine, typed <code>State&lt;Schema&gt;</code>, <code>Flow</code> / <code>Step</code> / <code>SubStep</code>, shared <code>RunScope</code> (<code>getSignal</code>, <code>getLocals</code>), <code>StoreAdapter</code> (<code>File</code>, <code>Ram</code>, <code>Redis</code>), <code>FlowStore</code>, <code>MemoryStore</code>, <code>InteractionStore</code>, and <code>EventStream</code>.</p>
     </a>
     <a class="card" href="#pkg-llm" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/llm <span class="badge badge-llm">core + ajv</span></div>
@@ -27,11 +27,11 @@ window.DJINN_DOCS.overview = `
     </a>
     <a class="card" href="#pkg-agent" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/agent <span class="badge badge-agent">core + llm</span></div>
-      <p>Bounded suspendable tool-calling <code>Agent</code> (<code>StatefulAgent</code> &amp; <code>StatelessAgent</code>), <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>), explicit <code>compact()</code>, and <code>AgentStore</code>.</p>
+      <p>Bounded suspendable tool-calling <code>Agent</code> (<code>StatefulAgent</code> &amp; <code>StatelessAgent</code>), <code>AgentManager</code> multi-agent handoffs, <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>), lifecycle security hooks, synchronous per-turn <code>AgentStore</code> persistence, explicit <code>compact()</code>, <code>logger</code>, <code>timeoutMs</code>, and <code>maxInputBytes</code>/<code>maxOutputTokens</code>.</p>
     </a>
     <a class="card" href="#pkg-mcp" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/mcp <span class="badge badge-agent">core + llm</span></div>
-      <p>Framework-agnostic Streamable HTTP <code>McpServer</code> exposing any <code>Toolbox</code> via <code>middleware()</code>, <code>nodeHandler()</code>, or <code>handle()</code>.</p>
+      <p>Framework-agnostic Streamable HTTP <code>McpServer</code> exposing any <code>Toolbox</code> via <code>middleware()</code>, <code>nodeHandler()</code>, or <code>handle()</code>, with optional RFC 9728 OAuth metadata and scoped per-request authorization.</p>
     </a>
   </div>
 

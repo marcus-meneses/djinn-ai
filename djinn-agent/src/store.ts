@@ -30,6 +30,21 @@ export function validateAgentSession(value: unknown, id: string): asserts value 
   if (!Array.isArray(record.history)) {
     throw new DjinnError('CORRUPT_SESSION', 'Agent session history must be an array', 409, id);
   }
+  for (let i = 0; i < record.history.length; i++) {
+    const entry = record.history[i];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new DjinnError('CORRUPT_SESSION', `Agent session history entry at index ${i} must be an object`, 409, id);
+    }
+    const e = entry as Record<string, unknown>;
+    if (e.agent !== undefined && (typeof e.agent !== 'string' || !e.agent.trim())) {
+      throw new DjinnError('CORRUPT_SESSION', `Agent session history entry at index ${i} has an invalid agent id`, 409, id);
+    }
+    if (e.role === 'handoff') {
+      if (typeof e.from !== 'string' || !e.from.trim() || typeof e.brief !== 'string' || !e.brief.trim()) {
+        throw new DjinnError('CORRUPT_SESSION', `Handoff history entry at index ${i} must include nonempty from and brief`, 409, id);
+      }
+    }
+  }
   if (typeof record.updatedAt !== 'string' || !record.updatedAt) {
     throw new DjinnError('CORRUPT_SESSION', 'Agent session updatedAt must be a nonempty string', 409, id);
   }
