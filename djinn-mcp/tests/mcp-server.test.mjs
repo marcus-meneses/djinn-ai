@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { Readable } from 'node:stream';
-import { CodeTool, Mcp, Toolbox } from '@djinn-ai/llm';
-import { McpServer } from '../dist/index.js';
+import { CodeTool, Toolbox } from '@djinn-ai/models';
+import { Mcp, McpServer } from '../dist/index.js';
 
 function createSampleToolbox() {
   const weather = new CodeTool({

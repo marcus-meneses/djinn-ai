@@ -1,0 +1,114 @@
+{
+  "name": "@djinn-ai/adapters",
+  "version": "2.0.0",
+  "description": "Swappable StoreAdapter implementations (file, redis, memoir, postgres, mysql) for @djinn-ai/core",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcus-meneses/djinn-ai.git",
+    "directory": "djinn-adapters"
+  },
+  "homepage": "https://github.com/marcus-meneses/djinn-ai#readme",
+  "bugs": {
+    "url": "https://github.com/marcus-meneses/djinn-ai/issues"
+  },
+  "type": "module",
+  "exports": {
+    "./file": {
+      "import": {
+        "types": "./dist/file.d.ts",
+        "default": "./dist/file.js"
+      },
+      "require": {
+        "types": "./dist/file.d.cts",
+        "default": "./dist/file.cjs"
+      }
+    },
+    "./redis": {
+      "import": {
+        "types": "./dist/redis.d.ts",
+        "default": "./dist/redis.js"
+      },
+      "require": {
+        "types": "./dist/redis.d.cts",
+        "default": "./dist/redis.cjs"
+      }
+    },
+    "./memoir": {
+      "import": {
+        "types": "./dist/memoir.d.ts",
+        "default": "./dist/memoir.js"
+      },
+      "require": {
+        "types": "./dist/memoir.d.cts",
+        "default": "./dist/memoir.cjs"
+      }
+    },
+    "./postgres": {
+      "import": {
+        "types": "./dist/postgres.d.ts",
+        "default": "./dist/postgres.js"
+      },
+      "require": {
+        "types": "./dist/postgres.d.cts",
+        "default": "./dist/postgres.cjs"
+      }
+    },
+    "./mysql": {
+      "import": {
+        "types": "./dist/mysql.d.ts",
+        "default": "./dist/mysql.js"
+      },
+      "require": {
+        "types": "./dist/mysql.d.cts",
+        "default": "./dist/mysql.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "djinn",
+    "storage",
+    "redis",
+    "postgres",
+    "mysql",
+    "memoir",
+    "typescript"
+  ],
+  "scripts": {
+    "build": "tsup src/file.ts src/redis.ts src/memoir.ts src/postgres.ts src/mysql.ts --format esm,cjs --dts --clean --target node20",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "pack:check": "npm run build && node tests/pack.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@djinn-ai/core": "^2.0.0"
+  },
+  "peerDependencies": {
+    "@djinn-ai/mcp": "^2.0.0",
+    "pg": "^8.0.0",
+    "mysql2": "^3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@djinn-ai/mcp": { "optional": true },
+    "pg": { "optional": true },
+    "mysql2": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.0.0"
+  }
+}

@@ -8,7 +8,6 @@ import {
   DjinnError,
   Flow,
   FlowStore,
-  FileStoreAdapter,
   InteractionStore,
   RamStoreAdapter,
   Step,
@@ -53,7 +52,7 @@ test('Step.wait({ sensitive: true }) bypasses router and never persists raw inpu
       },
     };
 
-    const store = new FlowStore(new FileStoreAdapter(dir));
+    const store = new FlowStore(new RamStoreAdapter());
     const engine = new DjinnEngine(
       {
         select: async () => {
@@ -83,8 +82,8 @@ test('Step.wait({ sensitive: true }) bypasses router and never persists raw inpu
     assert.equal(selectCalls, 1);
     assert.deepEqual(seenInputs, ['WRONG-PIN-000', SECRET_PIN]);
 
-    // Raw secret MUST NOT exist anywhere in the persisted session JSON file (input, history, or conversation).
-    const rawSnapshot = await readFile(join(dir, `${turn3.sessionId}.json`), 'utf8');
+    // Raw secret MUST NOT exist anywhere in the persisted session JSON (input, history, or conversation).
+    const rawSnapshot = JSON.stringify(await store.load(turn3.sessionId));
     assert.equal(rawSnapshot.includes(SECRET_PIN), false);
     assert.equal(rawSnapshot.includes('WRONG-PIN-000'), false);
 
@@ -98,7 +97,7 @@ test('Step.wait({ sensitive: true }) bypasses router and never persists raw inpu
 test('Step.wait({ sensitive: true, escapeOn }) escapes retry loop on matching keyword/pattern while keeping non-matches shielded', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'djinn-core-sensitive-escape-'));
   try {
-    const adapter = new FileStoreAdapter(dir);
+    const adapter = new RamStoreAdapter();
     const store = new FlowStore(adapter);
     const interactions = new InteractionStore(new RamStoreAdapter());
     let selectCalls = 0;
@@ -195,7 +194,7 @@ test('Step.wait({ sensitive: true, escapeOn }) escapes retry loop on matching ke
     assert.deepEqual(routedInputs, ['log me in', '  NEVER MIND  ']);
     assert.equal(cancelled, true);
 
-    const rawSnapshot = await readFile(join(dir, `${t3.sessionId}.json`), 'utf8');
+    const rawSnapshot = JSON.stringify(await store.load(t3.sessionId));
     assert.equal(rawSnapshot.includes('WRONG-SECRET-777'), false);
 
     const transcript = await interactions.list(t3.sessionId);

@@ -76,7 +76,7 @@ abstract class StoreAdapter {
 }
 
 class FlowStore {
-  constructor(adapter?: StoreAdapter); // defaults to FileStoreAdapter
+  constructor(adapter?: StoreAdapter); // defaults to RamStoreAdapter
 }
 
 // 2. Typed JSON-only session state template
@@ -118,21 +118,16 @@ class DjinnEngine&lt;StepExtras, SubStepExtras, Schema&gt; {
   <!-- ===================================================================== -->
   <h2 id="concept-llm-flows">LLM Flows</h2>
   <p>
-    An <strong>LLM Flow</strong> (<a href="#cls-DjinnLlm"><code>DjinnLlm</code></a> in <a href="#pkg-llm"><code>@djinn-ai/llm</code></a>) is a state machine whose routing decisions and in-step text/JSON generation are powered by an <a href="#cls-LlmModel"><code>LlmModel</code></a> (<a href="#cls-OpenAIModel"><code>OpenAIModel</code></a>, <a href="#cls-GeminiModel"><code>GeminiModel</code></a>, or <a href="#cls-AnthropicModel"><code>AnthropicModel</code></a>).
+    An <strong>LLM Flow</strong> (<a href="#cls-DjinnLlm"><code>DjinnLlm</code></a> in <a href="#pkg-flows"><code>@djinn-ai/flows/llm</code></a>) is a state machine whose routing decisions and in-step text/JSON generation are powered by an <a href="#cls-LlmModel"><code>LlmModel</code></a> (<a href="#cls-OpenAIModel"><code>OpenAIModel</code></a>, <a href="#cls-GeminiModel"><code>GeminiModel</code></a>, or <a href="#cls-AnthropicModel"><code>AnthropicModel</code></a> from <a href="#pkg-models"><code>@djinn-ai/models</code></a>).
     Before routing each turn, Djinn extracts a short transient user intent and asks the model to choose only among currently permitted flows—or <code>continue</code>, <code>no_match</code>, or <code>clarify</code>. The flows themselves still own every transition, checkpoint, and compensation.
   </p>
 
   <div class="code-wrap">
     <div class="code-header"><span>Bare-bones LLM Flow setup</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">import {
-  DjinnLlm,
-  OpenAIModel,
-  FlowStore,
-  FileStoreAdapter,
-  Flow,
-  Step,
-  type StepContext,
-} from '@djinn-ai/llm';
+    <pre><code class="lang-ts">import { FlowStore } from '@djinn-ai/core';
+import { FileStoreAdapter } from '@djinn-ai/adapters/file';
+import { OpenAIModel } from '@djinn-ai/models';
+import { DjinnLlm, Flow, type StepContext } from '@djinn-ai/flows/llm';
 
 const greetFlow: Flow = {
   id: 'greet',
@@ -223,20 +218,15 @@ const djinn = new DjinnLlm&lt;MyState&gt;({
   <!-- ===================================================================== -->
   <h2 id="concept-decision-flows">Decision Flows</h2>
   <p>
-    A <strong>Decision Flow</strong> (<a href="#cls-DjinnDecision"><code>DjinnDecision</code></a> in <a href="#pkg-decision"><code>@djinn-ai/decision</code></a>) runs the exact same <a href="#cls-Flow"><code>Flow</code></a>, <a href="#cls-Step"><code>Step</code></a>, <a href="#cls-State"><code>State</code></a>, and <a href="#cls-FlowStore"><code>FlowStore</code></a> contract, but routes and evaluates using a dedicated <a href="#cls-DecisionModel"><code>DecisionModel</code></a> (<a href="#cls-TypesafeDecisionModel"><code>TypesafeDecisionModel</code></a> or <a href="#cls-GeminiDecisionModel"><code>GeminiDecisionModel</code></a>) instead of generative LLM tool calling.
+    A <strong>Decision Flow</strong> (<a href="#cls-DjinnDecision"><code>DjinnDecision</code></a> in <a href="#pkg-flows"><code>@djinn-ai/flows/decision</code></a>) runs the exact same <a href="#cls-Flow"><code>Flow</code></a>, <a href="#cls-Step"><code>Step</code></a>, <a href="#cls-State"><code>State</code></a>, and <a href="#cls-FlowStore"><code>FlowStore</code></a> contract, but routes and evaluates using a dedicated <a href="#cls-DecisionModel"><code>DecisionModel</code></a> (<a href="#cls-TypesafeDecisionModel"><code>TypesafeDecisionModel</code></a> or <a href="#cls-GeminiDecisionModel"><code>GeminiDecisionModel</code></a> from <a href="#pkg-models"><code>@djinn-ai/models</code></a>) instead of generative LLM tool calling.
     Steps receive <code>ctx.decision</code> with deterministic classification primitives: <code>eval()</code>, <code>noul()</code> (boolean probability), <code>choice()</code> (multi-option), <code>score()</code> (rubric), and batch <code>respond()</code>.
   </p>
 
   <div class="code-wrap">
     <div class="code-header"><span>Bare-bones Decision Flow setup</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">import {
-  DjinnDecision,
-  TypesafeDecisionModel,
-  FlowStore,
-  RamStoreAdapter,
-  Flow,
-  type StepContext,
-} from '@djinn-ai/decision';
+    <pre><code class="lang-ts">import { FlowStore, RamStoreAdapter } from '@djinn-ai/core';
+import { TypesafeDecisionModel } from '@djinn-ai/models';
+import { DjinnDecision, Flow, type StepContext } from '@djinn-ai/flows/decision';
 
 const triageFlow: Flow = {
   id: 'triage',
@@ -301,7 +291,7 @@ const djinn = new DjinnDecision&lt;MyState&gt;({
   </div>
   <div class="related-links">
     <span>Jump to package docs:</span>
-    <a class="cls-link" href="#pkg-decision">djinn-decision</a>
+    <a class="cls-link" href="#pkg-flows">djinn-flows</a>
     <a class="cls-link" href="#cls-DecisionModel">DecisionModel</a>
     <a class="cls-link" href="#cls-DjinnDecision">DjinnDecision</a>
   </div>
@@ -316,7 +306,8 @@ const djinn = new DjinnDecision&lt;MyState&gt;({
   <div class="code-wrap">
     <div class="code-header"><span>Bare-bones Agent setup</span><button class="copy-btn">Copy</button></div>
     <pre><code class="lang-ts">import { Agent, AgentStore } from '@djinn-ai/agent';
-import { CodeTool, OpenAIModel, Toolbox, FileStoreAdapter } from '@djinn-ai/llm';
+import { FileStoreAdapter } from '@djinn-ai/adapters/file';
+import { CodeTool, OpenAIModel, Toolbox } from '@djinn-ai/models';
 
 const addTool = new CodeTool({
   name: 'add',
@@ -371,6 +362,7 @@ const agent = new Agent({
   maxToolResultBytes?: number,                        // default 24576
   maxInputBytes?: number,                             // optional pre-flight UTF-8 ceiling (413)
   maxOutputTokens?: number,                           // optional provider output token cap
+  allowParallelTools?: boolean,                       // opt-in parallel readOnlyHint: true batches (default false)
 });
 
 type AgentResult =
@@ -396,7 +388,7 @@ type AgentResult =
   <div class="code-wrap">
     <div class="code-header"><span>Bare-bones MCP Server setup</span><button class="copy-btn">Copy</button></div>
     <pre><code class="lang-ts">import { createServer } from 'node:http';
-import { CodeTool, Toolbox } from '@djinn-ai/llm';
+import { CodeTool, Toolbox } from '@djinn-ai/models';
 import { McpServer } from '@djinn-ai/mcp';
 
 const pingTool = new CodeTool({

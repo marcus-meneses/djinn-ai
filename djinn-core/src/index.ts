@@ -28,12 +28,7 @@ export { next, wait, complete, fail, delegate, restart } from './core/transition
 export type { NextOptions, WaitOptions, CompleteOptions, FailOptions, DelegateOptions } from './core/transitions.js';
 export type { SensitiveEscapeOptions } from './core/escape.js';
 export { StoreAdapter } from './storage/adapter.js';
-export { FileStoreAdapter } from './storage/file-store-adapter.js';
 export { RamStoreAdapter } from './storage/ram-store-adapter.js';
-export { RedisStoreAdapter } from './storage/redis-store-adapter.js';
-export type { RedisClientLike, RedisStoreAdapterOptions } from './storage/redis-store-adapter.js';
-export { RespRedisClient } from './storage/resp-client.js';
-export type { RedisConnectionOptions, RespValue } from './storage/resp-client.js';
 export { FlowStore } from './storage/flow-store.js';
 export { MemoryStore, validateMemoryRecord } from './storage/memory-store.js';
 export type { MemoryEntry, MemoryRecord, MemoryStoreOptions } from './storage/memory-store.js';

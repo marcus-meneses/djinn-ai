@@ -1,0 +1,84 @@
+{
+  "name": "@djinn-ai/flows",
+  "version": "2.0.0",
+  "description": "Transactional LLM and Decision flow runtimes built on @djinn-ai/core and @djinn-ai/models",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcus-meneses/djinn-ai.git",
+    "directory": "djinn-flows"
+  },
+  "homepage": "https://github.com/marcus-meneses/djinn-ai#readme",
+  "bugs": {
+    "url": "https://github.com/marcus-meneses/djinn-ai/issues"
+  },
+  "type": "module",
+  "exports": {
+    "./llm": {
+      "import": {
+        "types": "./dist/llm/index.d.ts",
+        "default": "./dist/llm/index.js"
+      },
+      "require": {
+        "types": "./dist/llm/index.d.cts",
+        "default": "./dist/llm/index.cjs"
+      }
+    },
+    "./decision": {
+      "import": {
+        "types": "./dist/decision/index.d.ts",
+        "default": "./dist/decision/index.js"
+      },
+      "require": {
+        "types": "./dist/decision/index.d.cts",
+        "default": "./dist/decision/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "agent",
+    "flows",
+    "llm",
+    "decision",
+    "state-machine",
+    "typescript"
+  ],
+  "scripts": {
+    "build": "tsup src/llm/index.ts src/decision/index.ts --format esm,cjs --dts --clean --target node20",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "pack:check": "npm run build && node tests/pack.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@djinn-ai/core": "^2.0.0",
+    "@djinn-ai/models": "^2.0.0"
+  },
+  "peerDependencies": {
+    "express": "^4.18.0 || ^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "express": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^20.0.0",
+    "express": "^5.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.0.0"
+  }
+}

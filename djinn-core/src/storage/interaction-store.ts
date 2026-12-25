@@ -3,7 +3,7 @@ import { DjinnError } from '../core/errors.js';
 import type { Json } from '../core/types.js';
 import { assertJson } from '../core/validation.js';
 import { StoreAdapter } from './adapter.js';
-import { FileStoreAdapter } from './file-store-adapter.js';
+import { RamStoreAdapter } from './ram-store-adapter.js';
 
 const DEFAULT_MAX_ENTRIES = 10_000;
 const DEFAULT_MAX_RECORD_BYTES = 4 * 1024 * 1024; // 4 MiB
@@ -115,7 +115,7 @@ export class InteractionStore {
   private readonly maxRecordBytes: number;
 
   constructor(
-    adapter: StoreAdapter = new FileStoreAdapter('.djinn/interactions'),
+    adapter: StoreAdapter = new RamStoreAdapter(),
     options: InteractionStoreOptions = {},
   ) {
     if (!(adapter instanceof StoreAdapter)) {

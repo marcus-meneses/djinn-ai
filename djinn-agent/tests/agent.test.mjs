@@ -4,18 +4,24 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  CodeTool,
   DjinnError,
-  DjinnLlm,
   FlowStore,
-  FileStoreAdapter,
+  InteractionStore,
+  MemoryStore,
+  RamStoreAdapter,
+  complete,
+} from '@djinn-ai/core';
+import {
+  CodeTool,
   LocalTool,
-  Mcp,
   OpenAIModel,
   Toolbox,
-  complete,
-} from '@djinn-ai/llm';
-import { Agent, AgentStore, InteractionStore, MemoryStore, RamStoreAdapter, StatefulAgent, StatelessAgent, memoryTools } from '../dist/index.js';
+  memoryTools,
+} from '@djinn-ai/models';
+import { DjinnLlm } from '@djinn-ai/flows/llm';
+import { Mcp } from '@djinn-ai/mcp';
+import { FileStoreAdapter } from '@djinn-ai/adapters/file';
+import { Agent, AgentStore, StatefulAgent, StatelessAgent } from '../dist/index.js';
 
 async function createTools() {
   const mcp = await Mcp.provide({
@@ -235,7 +241,7 @@ test('Agent rejects invalid constructor and run options up front', async () => {
 
 test('Agent truncates oversized tool results in model toolHistory to 24 KiB by default while keeping full trace', async () => {
   const hugePayload = 'x'.repeat(40_000);
-  const { CodeTool } = await import('@djinn-ai/llm');
+  const { CodeTool } = await import('@djinn-ai/models');
   const toolbox = new Toolbox([
     new CodeTool({
       name: 'dump_wiki',
@@ -455,7 +461,7 @@ test('Agent factory returns StatefulAgent by default and StatelessAgent when sta
 });
 
 test('Agent.defaultTools exposes built-in clarify tool as a real Toolbox and suspends cleanly on suspend: true tools', async () => {
-  const { CodeTool } = await import('@djinn-ai/llm');
+  const { CodeTool } = await import('@djinn-ai/models');
   assert.ok(Agent.defaultTools instanceof Toolbox);
   assert.equal(Agent.defaultTools.has('clarify'), true);
   assert.equal(Agent.defaultTools.get('clarify').suspend, true);
@@ -561,7 +567,7 @@ test('Agent.defaultTools exposes built-in clarify tool as a real Toolbox and sus
 });
 
 test('StatelessAgent supports disabling Agent.defaultTools via Toolbox.disable() and resumes suspended runs via history', async () => {
-  const { CodeTool } = await import('@djinn-ai/llm');
+  const { CodeTool } = await import('@djinn-ai/models');
   const orderTool = new CodeTool({
     name: 'order_coffee',
     description: 'Order a coffee',
@@ -635,7 +641,7 @@ test('StatelessAgent supports disabling Agent.defaultTools via Toolbox.disable()
 });
 
 test('Agent sends native Gemini functionCall and functionResponse turns on GeminiModel', async () => {
-  const { CodeTool, GeminiModel } = await import('@djinn-ai/llm');
+  const { CodeTool, GeminiModel } = await import('@djinn-ai/models');
   const tool = new CodeTool({
     name: 'double',
     description: 'Double a number',
@@ -675,7 +681,7 @@ test('Agent sends native Gemini functionCall and functionResponse turns on Gemin
 test('Agent persists sessions with AgentStore + FileStoreAdapter and resumes via sessionId across instances', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'djinn-agent-store-'));
   try {
-    const { CodeTool } = await import('@djinn-ai/llm');
+    const { CodeTool } = await import('@djinn-ai/models');
     const orderTool = new CodeTool({
       name: 'order_coffee',
       description: 'Order coffee',
@@ -845,7 +851,7 @@ test('Agent tags memory via memoryTools and DjinnLlm bootstraps State from Memor
 });
 
 test('StatefulAgent defers agent.compact() called from a CodeTool until turn end, preserves tool_result, persists to AgentStore, and emits agent.context.compacted', async () => {
-  const { CodeTool } = await import('@djinn-ai/llm');
+  const { CodeTool } = await import('@djinn-ai/models');
   const adapter = new RamStoreAdapter();
   const store = new AgentStore(adapter);
 
@@ -967,7 +973,7 @@ test('StatefulAgent defers agent.compact() called from a CodeTool until turn end
 });
 
 test('StatefulAgent.compact() rejects empty history and orphaned tool_result entries without corrupting state', async () => {
-  const { CodeTool } = await import('@djinn-ai/llm');
+  const { CodeTool } = await import('@djinn-ai/models');
   const dummyTool = new CodeTool({
     name: 'ping',
     description: 'Ping',
@@ -1036,7 +1042,7 @@ test('StatefulAgent.compact() rejects empty history and orphaned tool_result ent
 });
 
 test('Disabling a custom compaction tool via toolbox.disable() prevents compaction with zero overhead', async () => {
-  const { CodeTool } = await import('@djinn-ai/llm');
+  const { CodeTool } = await import('@djinn-ai/models');
   let seenToolNames = [];
 
   const model = new OpenAIModel({
@@ -1081,7 +1087,7 @@ test('Disabling a custom compaction tool via toolbox.disable() prevents compacti
 });
 
 test('StatefulAgent supports per-request turn-boundary compaction via onTurnEnd', async () => {
-  const { CodeTool } = await import('@djinn-ai/llm');
+  const { CodeTool } = await import('@djinn-ai/models');
   const adapter = new RamStoreAdapter();
   const store = new AgentStore(adapter);
 
@@ -1168,7 +1174,7 @@ test('StatefulAgent supports per-request turn-boundary compaction via onTurnEnd'
 });
 
 test('StatelessAgent scopes agent.compact() and agent.history per request via AsyncLocalStorage across concurrent runs', async () => {
-  const { CodeTool } = await import('@djinn-ai/llm');
+  const { CodeTool } = await import('@djinn-ai/models');
 
   const model = new OpenAIModel({
     model: 'gpt-concurrent',

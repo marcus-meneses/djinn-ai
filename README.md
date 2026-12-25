@@ -8,11 +8,13 @@ Transactional, crash-safe conversational flow, tool-calling, and MCP runtimes fo
 
 | Package | Path | Runtime Dependencies | Highlights |
 | --- | --- | --- | --- |
-| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine` (`deleteSession`), typed `State<Schema>`, `StoreAdapter`, `FileStoreAdapter`, `RamStoreAdapter`, `RedisStoreAdapter` (zero-dep RESP2 TCP/TLS + Lua locks), `FlowStore`, `FlowSession`, `MemoryStore`, `InteractionStore`, `ModelUsage`, `Logger`, `EventStream` (`.on()`, `model.usage`), `Step` (optional `onUndo`), `SubStep`, `Step.*` & `Flow.*` transition helpers (`Step.next`, `Step.wait` with `sensitive: true`, `Flow.complete`, `Flow.fail`, `Flow.delegate`, `Flow.restart`), `routable: false`, `context.signal`, `context.emit`, optional Express middleware |
-| [`@djinn-ai/llm`](djinn-llm/README.md) | `djinn-llm/` | `@djinn-ai/core`, `ajv` | `DjinnLlm`, `OpenAIModel`, `GeminiModel`, `AnthropicModel`, per-instance rate limiting, `ModelUsage` telemetry, SSE streaming via `.on()`, `model.respond()`, `model.eval()`, `model.rate()`, `model.act()`, `Mcp` client (Streamable HTTP / JSON-RPC), inner `Tool`, `LocalTool` (stdio), `CodeTool` (in-process), `Dispatcher` & `DispatcherTool` (secret-blind HTTP tools with safe hydration & response redaction), `memoryTools()`, `Toolbox` |
-| [`@djinn-ai/decision`](djinn-decision/README.md) | `djinn-decision/` | `@djinn-ai/core` | `DjinnDecision`, `TypesafeDecisionModel`, `GeminiDecisionModel` (`respond`, `eval`, `noul`, `choice`, `score`), `.on()` streaming |
-| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/llm` | `Agent` factory (`StatefulAgent` store-backed concurrent by default, `StatelessAgent` ephemeral RAM via `stateless: true`), `AgentManager` (multi-agent handoffs with `brief` on one audited `sessionId`), `Agent.defaultTools` (`clarify`, `confirm`), lifecycle hooks, `maxInputBytes`/`maxOutputTokens`, explicit `compact()`, `.on()` live streaming |
-| [`@djinn-ai/mcp`](djinn-mcp/README.md) | `djinn-mcp/` | `@djinn-ai/core`, `@djinn-ai/llm` | `McpServer` framework-agnostic Streamable HTTP MCP server exposing any Djinn `Toolbox` via `middleware()` (Express/Connect/Polka), `nodeHandler()` (`node:http`), or `handle()` (Fastify/Koa/Hono) |
+| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, typed `State<Schema>`, `StoreAdapter`, `RamStoreAdapter`, `FlowStore`, `MemoryStore`, `InteractionStore`, `RunScope`, `ModelUsage`, `Logger`, `EventStream`, `Step`/`SubStep`/`Flow` helpers, optional Express middleware |
+| [`@djinn-ai/models`](djinn-models/README.md) | `djinn-models/` | `@djinn-ai/core`, `ajv` | `OpenAIModel`, `GeminiModel`, `AnthropicModel`, `TypesafeDecisionModel`, `GeminiDecisionModel`, opt-in parallel `act()` (`allowParallelTools`), `BaseTool`, `ToolProvider`, `Toolbox`, `CodeTool`, `LocalTool`, `Dispatcher`, `DispatcherTool`, `selectFields`, `redactValue`, `memoryTools()` |
+| [`@djinn-ai/flows`](djinn-flows/README.md) | `djinn-flows/` | `@djinn-ai/core`, `@djinn-ai/models` | Subpath exports `@djinn-ai/flows/llm` (`DjinnLlm`) and `@djinn-ai/flows/decision` (`DjinnDecision`) |
+| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/models` | `Agent` factory (`StatefulAgent` / `StatelessAgent`, `workers`, `onComplete`), `AgentManager` (handoffs + worker sorties + `drain()`), opt-in parallel read-only tool batches, `Agent.defaultTools` (`clarify`, `confirm`), lifecycle hooks, `compact()`, `.on()` streaming |
+| [`@djinn-ai/mcp`](djinn-mcp/README.md) | `djinn-mcp/` | `@djinn-ai/core`, `@djinn-ai/models` | `Mcp` Streamable HTTP client, `Tool`, OAuth 2.1 client helpers, `McpServer` (RFC 9728 OAuth, Express/Node/framework-agnostic handlers) |
+| [`@djinn-ai/adapters`](djinn-adapters/README.md) | `djinn-adapters/` | `@djinn-ai/core` (+ optional peers) | Isolated subpath exports: `/file`, `/redis`, `/memoir`, `/postgres`, `/mysql` |
+| [`@djinn-ai/skills`](djinn-skills/README.md) | `djinn-skills/` | `@djinn-ai/models`, `esbuild` | Dev-time CLI compiling any Djinn `Toolbox` into a single-file Node CLI (`.mjs`) + `SKILL.md` (+ optional `--compile` via Bun) |
 
 > Express is an optional peer dependency and is never imported at runtime by any package.
 
@@ -20,25 +22,18 @@ Transactional, crash-safe conversational flow, tool-calling, and MCP runtimes fo
 
 - **Durable execution & crash recovery:** Step execution and compensation (`onUndo`, optional for read-only/prompt steps) are checkpointed before and after side effects. Clean business failures (`Flow.fail()`) automatically compensate previously completed steps while keeping the session healthy. Uncertain or failed external operations are never retried automatically; recovery is an explicit, trusted application operation (`recover()`, `rollback()`).
 - **Safe continuations & sensitive input:** Random opaque continuation tokens are hashed before persistence, consumed durably before work runs, and rotated on every accepted interaction. Waiting steps marked `sensitive: true` bypass LLM routing and redact input from persisted snapshots and conversation memory.
-- **Exclusive session serialization:** Operations on a session are serialized through `StoreAdapter.exclusive` (with lock-safe `deleteSession()`); `FileStoreAdapter` uses atomic file replacement (single-process Node.js), `RamStoreAdapter` supports ephemeral/test runs, and `RedisStoreAdapter` supports multi-process deployments—all plugging into `FlowStore`, `AgentStore`, and `MemoryStore`.
+- **Exclusive session serialization:** Operations on a session are serialized through `StoreAdapter.exclusive` (with lock-safe `deleteSession()`); `RamStoreAdapter` lives in `@djinn-ai/core` as the default store, while `@djinn-ai/adapters` provides isolated subpath exports for `FileStoreAdapter` (`/file`), `RedisStoreAdapter` (`/redis`), `MemoirStoreAdapter` (`/memoir`), `PostgresStoreAdapter` (`/postgres`), and `MysqlStoreAdapter` (`/mysql`) — all plugging into `FlowStore`, `AgentStore`, `MemoryStore`, and `InteractionStore`.
 - **Typed JSON-only state & redacted diagnostics:** `State<Schema>` enforces compile-time schema keys and runtime JSON-compatibility with defensive cloning and closed-scope guards. Structured logs redact credentials and sensitive headers.
 - **Cooperative deadlines & `RunScope`:** `timeoutMs` (on `DjinnLlm`, `DjinnDecision`, `Agent`, `LlmModel`, and tools) and a shared `AsyncLocalStorage` `RunScope` (`runWithScope`, `getSignal()`, `getLocals()`, `getRemainingMs()`) automatically propagate `AbortSignal` and transient per-call `locals` across flows, steps, agents, models, and tools without abandoning in-flight side effects.
 - **Zero-ceremony streaming:** Register handlers once with `.on(event, handler)` (or pass per-call `onEvent` for HTTP SSE). Plain JSON HTTP calls are used by default; real SSE token streaming is enabled automatically on `respond()` and `act()` only when a `'text.delta'` or `'*'` listener is attached. Throwing listeners are isolated and never affect execution or token rotation.
 
-## Quick Start — Flows (`@djinn-ai/llm`)
+## Quick Start — Flows (`@djinn-ai/flows/llm`)
 
 ```ts
-import {
-  ConsoleLogger,
-  DjinnLlm,
-  Flow,
-  FlowStore,
-  FileStoreAdapter,
-  OpenAIModel,
-  State,
-  Step,
-  type StepContext,
-} from '@djinn-ai/llm';
+import { ConsoleLogger, FlowStore, State } from '@djinn-ai/core';
+import { FileStoreAdapter } from '@djinn-ai/adapters/file';
+import { OpenAIModel } from '@djinn-ai/models';
+import { DjinnLlm, Flow, Step, type StepContext } from '@djinn-ai/flows/llm';
 
 interface GreetingState {
   name: string;
@@ -106,12 +101,13 @@ const turn2 = await djinn.interact({ input: 'Ada', token: turn1.token });
 
 Use `djinn.middleware()` to mount directly on an Express route, or `djinn.execute({ flow, input, sessionId? })` to run a flow programmatically without LLM routing.
 
-## MCP Client, Code Tools & Local Tooling (`@djinn-ai/llm`)
+## MCP Client, Code Tools & Local Tooling (`@djinn-ai/models` & `@djinn-ai/mcp`)
 
-`@djinn-ai/llm` includes an HTTP MCP client (supporting both standard JSON-RPC and MCP Streamable HTTP with `text/event-stream` SSE responses, `initialize` handshake, `mcp-session-id`, and `close()`), in-process `CodeTool` handlers, and local stdio `LocalTool` executables:
+`@djinn-ai/models` provides `CodeTool`, `LocalTool`, `Dispatcher`/`DispatcherTool`, `memoryTools()`, and `Toolbox`, while `@djinn-ai/mcp` provides the HTTP `Mcp` client (Streamable HTTP + SSE, `initialize`, `mcp-session-id`, OAuth 2.1 helpers, `close()`) and `McpServer`:
 
 ```ts
-import { CodeTool, GeminiModel, LocalTool, Mcp, Toolbox } from '@djinn-ai/llm';
+import { CodeTool, GeminiModel, LocalTool, Toolbox } from '@djinn-ai/models';
+import { Mcp } from '@djinn-ai/mcp';
 
 // 1. Discover all tools exposed by an HTTP MCP server once into inner Tool instances.
 const deepwiki = await Mcp.provide({
@@ -208,12 +204,15 @@ const result = await djinn.interact({ input: 'Hello!' });
 
 For multi-user HTTP SSE endpoints, pass per-call `onEvent` to `interact({ input, token, onEvent })` — `EventStream` isolates concurrent requests via `AsyncLocalStorage`.
 
-## Decision Runtime (`@djinn-ai/decision`)
+## Decision Runtime (`@djinn-ai/flows/decision`)
 
-For low-latency classification and routing without `ajv` or full LLM tool-calling overhead:
+For low-latency classification and routing with `TypesafeDecisionModel` or `GeminiDecisionModel`:
 
 ```ts
-import { DjinnDecision, FlowStore, FileStoreAdapter, TypesafeDecisionModel } from '@djinn-ai/decision';
+import { FlowStore } from '@djinn-ai/core';
+import { FileStoreAdapter } from '@djinn-ai/adapters/file';
+import { TypesafeDecisionModel } from '@djinn-ai/models';
+import { DjinnDecision } from '@djinn-ai/flows/decision';
 
 const djinn = new DjinnDecision({
   model: new TypesafeDecisionModel({
@@ -224,6 +223,14 @@ const djinn = new DjinnDecision({
   flows,
   store: new FlowStore(new FileStoreAdapter('./.djinn-decision')),
 });
+```
+
+## Skill Compiler CLI (`@djinn-ai/skills`)
+
+Compile any Djinn `Toolbox` into a progressive-disclosure `SKILL.md` + single-file Node 20+ CLI (for trusted local and coding agents):
+
+```sh
+npx @djinn-ai/skills ./src/toolbox.ts --out ./.agents/skills/my-skill
 ```
 
 ## Development

@@ -39,7 +39,7 @@
         '<span class="tok-kw">$1</span>',
       )
       .replace(
-        /\b(DjinnLlm|DjinnDecision|DjinnEngine|DjinnError|DecisionError|Flow|Step|SubStep|State|Agent|StatefulAgent|StatelessAgent|Toolbox|CodeTool|LocalTool|Mcp|Tool|McpServer|Dispatcher|DispatcherTool|DispatcherOptions|DispatcherToolOptions|LlmModel|OpenAIModel|GeminiModel|AnthropicModel|DecisionModel|TypesafeDecisionModel|GeminiDecisionModel|StoreAdapter|FileStoreAdapter|RamStoreAdapter|RedisStoreAdapter|FlowStore|FlowSession|AgentStore|AgentSession|MemoryStore|MemoryEntry|MemoryRecord|InteractionStore|InteractionEntry|InteractionRecord|EventStream|ModelUsage|ModelResponse|ActResult|AgentResult|RuntimeAdapter|StepContext|StepResult|Promise|Record|string|number|boolean)\b/g,
+        /\b(DjinnLlm|DjinnDecision|DjinnEngine|DjinnError|DecisionError|Flow|Step|SubStep|State|Agent|StatefulAgent|StatelessAgent|AgentManager|Toolbox|BaseTool|ToolProvider|CodeTool|LocalTool|Mcp|Tool|McpServer|Dispatcher|DispatcherTool|DispatcherOptions|DispatcherToolOptions|LlmModel|OpenAIModel|GeminiModel|AnthropicModel|DecisionModel|TypesafeDecisionModel|GeminiDecisionModel|StoreAdapter|FileStoreAdapter|RamStoreAdapter|RedisStoreAdapter|MemoirStoreAdapter|PostgresStoreAdapter|MysqlStoreAdapter|FlowStore|FlowSession|AgentStore|AgentSession|MemoryStore|MemoryEntry|MemoryRecord|InteractionStore|InteractionEntry|InteractionRecord|EventStream|ModelUsage|ModelResponse|ActResult|AgentResult|RuntimeAdapter|StepContext|StepResult|Promise|Record|string|number|boolean)\b/g,
         '<span class="tok-type">$1</span>',
       )
       .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');

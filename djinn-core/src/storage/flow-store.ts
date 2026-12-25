@@ -2,13 +2,13 @@ import { DjinnError } from '../core/errors.js';
 import type { FlowSession, Json } from '../core/types.js';
 import { validateFlowSession, validateId } from '../core/validation.js';
 import { StoreAdapter } from './adapter.js';
-import { FileStoreAdapter } from './file-store-adapter.js';
+import { RamStoreAdapter } from './ram-store-adapter.js';
 
 /** Domain store for FlowSession persistence, backed by any swappable StoreAdapter. */
 export class FlowStore {
   readonly adapter: StoreAdapter;
 
-  constructor(adapter: StoreAdapter = new FileStoreAdapter('.djinn/sessions')) {
+  constructor(adapter: StoreAdapter = new RamStoreAdapter()) {
     if (!(adapter instanceof StoreAdapter)) {
       throw new DjinnError('INVALID_STORE', 'FlowStore requires a StoreAdapter instance', 400);
     }

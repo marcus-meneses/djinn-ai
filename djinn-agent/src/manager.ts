@@ -4,6 +4,7 @@ import {
   Diagnostics,
   DjinnError,
   EventStream,
+  getLocals,
   InteractionStore,
   runWithScope,
   StoreAdapter,
@@ -19,7 +20,7 @@ import {
   type StreamEventType,
   type StreamHandler,
 } from '@djinn-ai/core';
-import { CodeTool, Toolbox } from '@djinn-ai/llm';
+import { CodeTool, Toolbox } from '@djinn-ai/models';
 import {
   addUsage,
   formatSuspendPrompt,
@@ -35,6 +36,7 @@ import { AgentStore } from './store.js';
 const DEFAULT_MAX_HANDOFFS = 5;
 const MAX_ALLOWED_HANDOFFS = 20;
 const HANDOFF_TOOL_NAME = 'handoff';
+const SORTIE_TOOL_NAME = 'sortie';
 const HANDOFF_CONTINUATION_CUE =
   'Continue assisting the user directly based on the system handoff brief above. Respond to the user naturally without mentioning internal handoff syntax or agent IDs.';
 
@@ -111,6 +113,8 @@ export interface AgentManagerOptions {
   interactions?: InteractionStore;
   /** Maximum handoffs per `manager.run()` call before failing with AGENT_MAX_HANDOFFS (default 5, max 20). */
   maxHandoffs?: number;
+  /** Optional app-level lifecycle AbortSignal propagated to detached (`wait: false`) worker sorties. */
+  signal?: AbortSignal;
   /** Optional run-level timeout in milliseconds (overridable per run). */
   timeoutMs?: number;
   /** Optional pre-flight max UTF-8 request body size in bytes overriding agent/model defaults. */
@@ -186,6 +190,8 @@ export class AgentManager {
   private readonly agents = new Map<string, StatefulAgent>();
   private readonly handoffTargets = new Map<string, readonly string[]>();
   private readonly handoffToolboxes = new Map<string, Toolbox>();
+  private readonly detachedSorties = new Set<Promise<void>>();
+  private readonly appSignal: AbortSignal | undefined;
   private readonly initial: string;
   private readonly agentStore: AgentStore;
   private readonly managerStore: AgentManagerStore;
@@ -264,6 +270,10 @@ export class AgentManager {
     }
     this.stream = options.stream ?? new EventStream();
     this.logs = new Diagnostics(options.logger);
+    if (options.signal !== undefined && !(options.signal instanceof AbortSignal)) {
+      throw new DjinnError('INVALID_AGENT_MANAGER', 'AgentManager signal must be an AbortSignal', 400);
+    }
+    this.appSignal = options.signal;
     this.timeoutMs = validateTimeoutMs(options.timeoutMs, 'INVALID_AGENT_MANAGER', 'timeoutMs');
     this.maxInputBytes = validatePositiveInt(options.maxInputBytes, 'INVALID_AGENT_MANAGER', 'maxInputBytes');
     this.maxOutputTokens = validatePositiveInt(options.maxOutputTokens, 'INVALID_AGENT_MANAGER', 'maxOutputTokens');
@@ -307,6 +317,14 @@ export class AgentManager {
     }
   }
 
+  /** Awaits all currently in-flight detached (`wait: false`) worker sorties and `async: true` tools on managed agents. */
+  async drain(): Promise<void> {
+    while (this.detachedSorties.size > 0) {
+      await Promise.allSettled([...this.detachedSorties]);
+    }
+    await Promise.allSettled([...this.agents.values()].map(a => a.drain()));
+  }
+
   on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;
   on(type: '*', handler: StreamHandler): () => void;
   on(type: StreamEventType | '*', handler: (event: never) => void): () => void {
@@ -325,6 +343,98 @@ export class AgentManager {
         await this.interactions.clear(sessionId);
       }
     });
+  }
+
+  private async appendSortieResultsEntry(sessionId: string, agentId: string, results: readonly Json[]): Promise<void> {
+    await this.agentStore.exclusive(sessionId, async () => {
+      const existing = await this.agentStore.load(sessionId);
+      const history: AgentHistoryEntry[] = existing ? structuredClone(existing.history) : [];
+      history.push({
+        role: 'user',
+        agent: agentId,
+        content: `[Sortie results]: ${JSON.stringify(results)}`,
+      });
+      await this.agentStore.save({
+        version: 1,
+        id: sessionId,
+        history,
+        updatedAt: new Date().toISOString(),
+      });
+    });
+  }
+
+  private async dispatchSorties(agent: StatefulAgent, rawTasks: unknown): Promise<Json[]> {
+    const tasks = Array.isArray(rawTasks) ? rawTasks : [];
+    const workersById = new Map(agent.workers.map(w => [w.id!, w]));
+
+    return Promise.all(
+      tasks.map(async (raw): Promise<Json> => {
+        const item = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+        const targetId = typeof item.agent === 'string' ? item.agent : '';
+        const task = typeof item.task === 'string' ? item.task : '';
+        const wait = item.wait !== false;
+        const worker = workersById.get(targetId);
+
+        if (!worker || !task.trim()) {
+          return {
+            agent: targetId,
+            status: 'failed',
+            error: { code: 'SORTIE_INVALID_TASK', message: `Invalid worker "${targetId}" or empty task.` },
+          };
+        }
+
+        if (!wait) {
+          const callerLocals = { ...getLocals() };
+          const detached = runWithScope(
+            {
+              signal: this.appSignal,
+              timeoutMs: this.timeoutMs,
+              locals: callerLocals,
+              inheritSignal: false,
+              inheritLocals: false,
+            },
+            async () => {
+              try {
+                await worker.run({ input: task });
+              } catch {
+                this.logs.emit('error', 'agent.sortie.failed', { agent: targetId, detached: true });
+              }
+            },
+          );
+          this.detachedSorties.add(detached);
+          detached.finally(() => {
+            this.detachedSorties.delete(detached);
+          });
+          this.logs.emit('info', 'agent.sortie.dispatched', { from: agent.id ?? 'unknown', agent: targetId, detached: true });
+          return { agent: targetId, status: 'dispatched' };
+        }
+
+        try {
+          const workerRes = await worker.run({ input: task });
+          if (workerRes.ok && workerRes.status === 'completed') {
+            return { agent: targetId, status: 'completed', output: workerRes.value.content };
+          }
+          if (workerRes.ok && workerRes.status === 'suspended') {
+            return {
+              agent: targetId,
+              status: 'failed',
+              error: { code: 'SORTIE_SUSPENDED', message: `Worker "${targetId}" suspended on "${workerRes.value.tool}".` },
+            };
+          }
+          return {
+            agent: targetId,
+            status: 'failed',
+            error: { code: workerRes.problem.code, message: workerRes.problem.message },
+          };
+        } catch (error) {
+          return {
+            agent: targetId,
+            status: 'failed',
+            error: { code: 'SORTIE_WORKER_ERROR', message: error instanceof Error ? error.message : 'Worker failed.' },
+          };
+        }
+      }),
+    );
   }
 
   private async appendHandoffEntry(sessionId: string, from: string, to: string, brief: string): Promise<void> {
@@ -409,6 +519,7 @@ export class AgentManager {
               const totalTrace: AgentTraceStep[] = [];
               let totalUsage: ModelUsage | undefined;
               let pendingHandoffCue: string | undefined;
+              let pendingSkipUserInput = false;
 
               while (true) {
                 const agent = this.agents.get(activeAgent)!;
@@ -417,11 +528,14 @@ export class AgentManager {
                   input: options.input,
                   sessionId,
                   suppressInteractions: true,
+                  suppressOnComplete: true,
+                  ...(pendingSkipUserInput ? { skipUserInput: true } : {}),
                   ...(extraTools ? { extraTools } : {}),
                   ...(pendingHandoffCue ? { handoffCue: pendingHandoffCue } : {}),
                   ...(options.onEvent ? { onEvent: options.onEvent } : {}),
                 });
                 pendingHandoffCue = undefined;
+                pendingSkipUserInput = false;
 
                 const stepTurns = result.ok ? result.value.turns : result.turns;
                 const stepTrace = result.ok ? result.value.trace : result.trace;
@@ -442,6 +556,13 @@ export class AgentManager {
                     handoffs,
                     ...(totalUsage ? { usage: totalUsage } : {}),
                   };
+                }
+
+                if (result.status === 'suspended' && result.value.tool === SORTIE_TOOL_NAME && agent.workers.length > 0) {
+                  const sortieResults = await this.dispatchSorties(agent, result.value.args.tasks);
+                  await this.appendSortieResultsEntry(sessionId, activeAgent, sortieResults);
+                  pendingSkipUserInput = true;
+                  continue;
                 }
 
                 if (result.status === 'suspended' && result.value.tool === HANDOFF_TOOL_NAME) {
@@ -529,6 +650,13 @@ export class AgentManager {
                       },
                     };
 
+                if (agent.onComplete) {
+                  try {
+                    await agent.onComplete(result);
+                  } catch {
+                    this.logs.emit('error', 'agent.onComplete.error', { agentId: activeAgent });
+                  }
+                }
                 await this.recordInteraction(sessionId, options.input, finalResult);
                 return finalResult;
               }

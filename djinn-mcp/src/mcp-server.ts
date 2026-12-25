@@ -13,7 +13,7 @@ import {
   Toolbox,
   type ToolCallOptions,
   type ToolboxEntry,
-} from '@djinn-ai/llm';
+} from '@djinn-ai/models';
 
 const DEFAULT_NAME = 'djinn-mcp-server';
 const DEFAULT_VERSION = '0.1.0';

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DjinnError, getLocals } from '@djinn-ai/core';
-import { CodeTool, Toolbox } from '@djinn-ai/llm';
+import { CodeTool, Toolbox } from '@djinn-ai/models';
 import { McpServer } from '../dist/index.js';
 
 function createTools() {
