@@ -11,8 +11,8 @@ window.DJINN_DOCS.gettingStarted = `
   <h2 id="guide-llm-flow">Build an LLM Flow</h2>
   <p>In this guide you will build a two-step coffee ordering flow backed by <a href="#cls-DjinnLlm"><code>DjinnLlm</code></a>, typed <a href="#cls-State"><code>State</code></a>, a reusable <a href="#cls-SubStep"><code>SubStep</code></a>, and <a href="#cls-FlowStore"><code>FlowStore</code></a>.</p>
 
-  <h3><span class="step-badge">Step 1</span> Install <code>@djinn-ai/llm</code></h3>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/llm"></div></div>
+  <h3><span class="step-badge">Step 1</span> Install <code>@djinn-ai/flows</code>, <code>@djinn-ai/models</code>, and <code>@djinn-ai/adapters</code></h3>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/core @djinn-ai/models @djinn-ai/flows @djinn-ai/adapters"></div></div>
 
   <h3><span class="step-badge">Step 2</span> Define your typed <code>State</code> schema</h3>
   <p>Describe the JSON-only state shape that persists across turns for each session.</p>
@@ -32,7 +32,7 @@ window.DJINN_DOCS.gettingStarted = `
   <p>Each <a href="#cls-Step"><code>Step</code></a> returns a pure transition (<code>Step.wait</code>, <code>Step.next</code>, <code>Flow.complete</code>, <code>Flow.fail</code>). Use a <a href="#cls-SubStep"><code>SubStep</code></a> for local reusable logic inside a step.</p>
   <div class="code-wrap">
     <div class="code-header"><span>src/steps.ts</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">import { Flow, Step, SubStep, type StepContext, type StepResult, type SubStepContext } from '@djinn-ai/llm';
+    <pre><code class="lang-ts">import { Flow, Step, SubStep, type StepContext, type StepResult, type SubStepContext } from '@djinn-ai/flows/llm';
 import type { OrderState } from './state.js';
 
 class NormalizeDrinkSubStep extends SubStep&lt;string, string&gt; {
@@ -80,7 +80,7 @@ export class ConfirmOrderStep extends Step&lt;OrderState&gt; {
   <h3><span class="step-badge">Step 4</span> Assemble the <code>Flow</code></h3>
   <div class="code-wrap">
     <div class="code-header"><span>src/order-flow.ts</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">import type { Flow } from '@djinn-ai/llm';
+    <pre><code class="lang-ts">import type { Flow } from '@djinn-ai/flows/llm';
 import type { OrderState } from './state.js';
 import { AskDrinkStep, ConfirmOrderStep } from './steps.js';
 
@@ -99,7 +99,10 @@ export class OrderFlow implements Flow&lt;OrderState&gt; {
   <p>Swap <code>OpenAIModel</code> for <a href="#cls-GeminiModel"><code>GeminiModel</code></a> or <a href="#cls-AnthropicModel"><code>AnthropicModel</code></a>, and swap <code>FileStoreAdapter</code> for <a href="#cls-RedisStoreAdapter"><code>RedisStoreAdapter</code></a> whenever you scale out.</p>
   <div class="code-wrap">
     <div class="code-header"><span>src/index.ts</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">import { DjinnLlm, FileStoreAdapter, FlowStore, OpenAIModel, State } from '@djinn-ai/llm';
+    <pre><code class="lang-ts">import { FlowStore, State } from '@djinn-ai/core';
+import { FileStoreAdapter } from '@djinn-ai/adapters/file';
+import { OpenAIModel } from '@djinn-ai/models';
+import { DjinnLlm } from '@djinn-ai/flows/llm';
 import { OrderFlow } from './order-flow.js';
 import type { OrderState } from './state.js';
 
@@ -132,14 +135,14 @@ await djinn.deleteSession(turn2.sessionId);</code></pre>
   <h2 id="guide-decision-flow">Build a Decision Flow</h2>
   <p>In this guide you will build a deterministic support-triage flow using <a href="#cls-DjinnDecision"><code>DjinnDecision</code></a> with zero third-party dependencies.</p>
 
-  <h3><span class="step-badge">Step 1</span> Install <code>@djinn-ai/decision</code></h3>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/decision"></div></div>
+  <h3><span class="step-badge">Step 1</span> Install <code>@djinn-ai/flows</code> and <code>@djinn-ai/models</code></h3>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/core @djinn-ai/models @djinn-ai/flows"></div></div>
 
   <h3><span class="step-badge">Step 2</span> Write a <code>Step</code> using <code>ctx.decision</code></h3>
   <p>Use <code>choice()</code> for multi-class routing, <code>eval()</code> / <code>noul()</code> for boolean probability checks, and <code>score()</code> for rubric grading.</p>
   <div class="code-wrap">
     <div class="code-header"><span>src/triage-flow.ts</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">import { Flow, Step, type StepContext, type StepResult } from '@djinn-ai/decision';
+    <pre><code class="lang-ts">import { Flow, Step, type StepContext, type StepResult } from '@djinn-ai/flows/decision';
 
 export interface TriageState {
   severity: string | null;
@@ -182,13 +185,9 @@ export class TriageFlow implements Flow&lt;TriageState&gt; {
   <h3><span class="step-badge">Step 3</span> Wire <code>DjinnDecision</code> &amp; Run</h3>
   <div class="code-wrap">
     <div class="code-header"><span>src/index.ts</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">import {
-  DjinnDecision,
-  FlowStore,
-  RamStoreAdapter,
-  State,
-  TypesafeDecisionModel,
-} from '@djinn-ai/decision';
+    <pre><code class="lang-ts">import { FlowStore, RamStoreAdapter, State } from '@djinn-ai/core';
+import { TypesafeDecisionModel } from '@djinn-ai/models';
+import { DjinnDecision } from '@djinn-ai/flows/decision';
 import { TriageFlow, type TriageState } from './triage-flow.js';
 
 const djinn = new DjinnDecision&lt;TriageState&gt;({
@@ -222,13 +221,13 @@ console.log(direct.output);</code></pre>
   <h2 id="guide-agent">Build an Agent</h2>
   <p>In this guide you will build a persisted, suspendable tool-calling <a href="#cls-Agent"><code>Agent</code></a> with custom <a href="#cls-CodeTool"><code>CodeTool</code></a>s, a scoped <a href="#cls-Toolbox"><code>Toolbox</code></a>, and <a href="#cls-AgentStore"><code>AgentStore</code></a>.</p>
 
-  <h3><span class="step-badge">Step 1</span> Install <code>@djinn-ai/llm</code> and <code>@djinn-ai/agent</code></h3>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/llm @djinn-ai/agent"></div></div>
+  <h3><span class="step-badge">Step 1</span> Install <code>@djinn-ai/models</code>, <code>@djinn-ai/agent</code>, and <code>@djinn-ai/adapters</code></h3>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/core @djinn-ai/models @djinn-ai/agent @djinn-ai/adapters"></div></div>
 
   <h3><span class="step-badge">Step 2</span> Define your tools (one class per tool)</h3>
   <div class="code-wrap">
     <div class="code-header"><span>src/tools/convert-currency.tool.ts</span><button class="copy-btn">Copy</button></div>
-    <pre><code class="lang-ts">import { CodeTool } from '@djinn-ai/llm';
+    <pre><code class="lang-ts">import { CodeTool } from '@djinn-ai/models';
 
 const RATES: Record&lt;string, number&gt; = { USD: 1, EUR: 1.08, BRL: 0.18 };
 
@@ -267,7 +266,8 @@ export class ConvertCurrencyTool extends CodeTool {
   <div class="code-wrap">
     <div class="code-header"><span>src/index.ts — Assemble Toolbox, AgentStore &amp; Agent</span><button class="copy-btn">Copy</button></div>
     <pre><code class="lang-ts">import { Agent, AgentStore } from '@djinn-ai/agent';
-import { FileStoreAdapter, GeminiModel, Toolbox } from '@djinn-ai/llm';
+import { FileStoreAdapter } from '@djinn-ai/adapters/file';
+import { GeminiModel, Toolbox } from '@djinn-ai/models';
 import { ConvertCurrencyTool } from './tools/convert-currency.tool.js';
 
 const toolbox = new Toolbox();

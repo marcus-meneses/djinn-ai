@@ -7,7 +7,7 @@ import {
   DjinnEngine,
   EventStream,
   FlowStore,
-  FileStoreAdapter,
+  RamStoreAdapter,
   complete,
   delegate,
   wait,
@@ -20,7 +20,7 @@ function createEngine(dir, flows, route, stream) {
       createStepExtras: () => ({}),
       createSubStepExtras: () => ({}),
     },
-    { flows, store: new FlowStore(new FileStoreAdapter(dir)), ...(stream ? { stream } : {}) },
+    { flows, store: new FlowStore(new RamStoreAdapter()), ...(stream ? { stream } : {}) },
   );
 }
 

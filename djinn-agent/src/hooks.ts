@@ -1,5 +1,5 @@
 import { assertJson, DjinnError, type Json } from '@djinn-ai/core';
-import { Toolbox, type ToolCallResult } from '@djinn-ai/llm';
+import { Toolbox, type ToolCallResult } from '@djinn-ai/models';
 import type { AgentHistoryEntry } from './agent.js';
 
 export const DEFAULT_STREAM_WINDOW_CHARS = 120;

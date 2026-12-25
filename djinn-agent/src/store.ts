@@ -1,7 +1,7 @@
 import {
   assertJson,
   DjinnError,
-  FileStoreAdapter,
+  RamStoreAdapter,
   StoreAdapter,
   validateId,
   type Json,
@@ -44,6 +44,21 @@ export function validateAgentSession(value: unknown, id: string): asserts value 
         throw new DjinnError('CORRUPT_SESSION', `Handoff history entry at index ${i} must include nonempty from and brief`, 409, id);
       }
     }
+    if (e.role === 'tool_batch') {
+      if (!Array.isArray(e.calls) || e.calls.length === 0) {
+        throw new DjinnError('CORRUPT_SESSION', `Tool batch history entry at index ${i} must include a non-empty calls array`, 409, id);
+      }
+      for (let j = 0; j < e.calls.length; j++) {
+        const item = e.calls[j];
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          throw new DjinnError('CORRUPT_SESSION', `Tool batch item ${j} at index ${i} must be an object`, 409, id);
+        }
+        const rec = item as Record<string, unknown>;
+        if (typeof rec.tool !== 'string' || !rec.tool.trim() || !rec.args || typeof rec.args !== 'object' || Array.isArray(rec.args) || typeof rec.ok !== 'boolean') {
+          throw new DjinnError('CORRUPT_SESSION', `Tool batch item ${j} at index ${i} has invalid tool, args, or ok`, 409, id);
+        }
+      }
+    }
   }
   if (typeof record.updatedAt !== 'string' || !record.updatedAt) {
     throw new DjinnError('CORRUPT_SESSION', 'Agent session updatedAt must be a nonempty string', 409, id);
@@ -59,7 +74,7 @@ export function validateAgentSession(value: unknown, id: string): asserts value 
 export class AgentStore {
   readonly adapter: StoreAdapter;
 
-  constructor(adapter: StoreAdapter = new FileStoreAdapter('.djinn/agent-sessions')) {
+  constructor(adapter: StoreAdapter = new RamStoreAdapter()) {
     if (!(adapter instanceof StoreAdapter)) {
       throw new DjinnError('INVALID_STORE', 'AgentStore requires a StoreAdapter instance', 400);
     }

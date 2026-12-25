@@ -1,6 +1,6 @@
 # `@djinn-ai/mcp`
 
-Framework-agnostic Streamable HTTP [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server toolkit built on `@djinn-ai/core` and `@djinn-ai/llm`.
+Unified Streamable HTTP [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) client (`Mcp`, `Tool`, OAuth 2.1 helpers) and framework-agnostic server (`McpServer`) built on `@djinn-ai/core` and `@djinn-ai/models`.
 
 Expose any Djinn `Toolbox` (`CodeTool`, `LocalTool`, or federated `Mcp` clients) as a standards-compliant MCP Streamable HTTP endpoint — usable with **Express**, **Connect**, **Polka**, **Fastify**, **Koa**, **Hono**, or raw **`node:http`** without pulling Express into your runtime dependencies.
 
@@ -10,7 +10,7 @@ Expose any Djinn `Toolbox` (`CodeTool`, `LocalTool`, or federated `Mcp` clients)
   - `server.middleware()` — Express / Connect / Polka `(req, res, next)` handler (works with or without `express.json()` mounted ahead of it).
   - `server.nodeHandler()` — standard `node:http` `(req, res)` listener with automatic `AbortSignal` cancellation on client disconnect.
   - `server.handle(request)` — framework-agnostic `{ method, headers, body, signal } -> { status, headers, body }` handler for Fastify, Koa, Hono, serverless functions, and unit tests.
-- **Reuses Djinn tooling:** Pass an existing `Toolbox` or an array of `[CodeTool, LocalTool, Mcp]` sources directly. Ajv schema validation, timeouts, and `AbortSignal` propagation come straight from `@djinn-ai/llm`.
+- **Reuses Djinn tooling:** Pass an existing `Toolbox` or an array of `[CodeTool, LocalTool, Mcp]` sources directly. Ajv schema validation, timeouts, and `AbortSignal` propagation come straight from `@djinn-ai/models`.
 - **Streamable HTTP JSON-RPC 2.0:** Supports `initialize` (with `mcp-session-id` header), `notifications/initialized`, `ping`, `tools/list`, `tools/call` (with `structuredContent` + `isError: true` domain errors), `DELETE` session teardown, and `OPTIONS` CORS preflight.
 - **Stateless by default, optional stateful sessions:** By default (`requireSession: false`), clients can call `tools/list` and `tools/call` directly with zero in-memory session storage. Opt into stateful sessions with `requireSession: true` to require `initialize` + `mcp-session-id` (and `DELETE` teardown).
 - **Built-in guards:** Optional `authorize(req)` hook (`401`), configurable `cors` (automatically exposes `mcp-session-id`), `maxBodyBytes` limit (`413`), and Djinn `Logger` diagnostics.
@@ -21,7 +21,7 @@ Expose any Djinn `Toolbox` (`CodeTool`, `LocalTool`, or federated `Mcp` clients)
 
 ```ts
 import express from 'express';
-import { CodeTool, Toolbox } from '@djinn-ai/llm';
+import { CodeTool, Toolbox } from '@djinn-ai/models';
 import { McpServer } from '@djinn-ai/mcp';
 
 const weatherTool = new CodeTool({
@@ -75,7 +75,7 @@ const response = await mcp.handle({
 ### Consuming with Djinn's `Mcp.provide()` client
 
 ```ts
-import { Mcp } from '@djinn-ai/llm';
+import { Mcp } from '@djinn-ai/mcp';
 
 const client = await Mcp.provide({
   url: 'http://127.0.0.1:3000/mcp',

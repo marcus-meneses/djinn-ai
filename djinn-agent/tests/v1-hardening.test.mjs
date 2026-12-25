@@ -1,13 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  Agent,
-  AgentStore,
-  getLocals,
-  InteractionStore,
-  RamStoreAdapter,
-} from '../dist/index.js';
-import { CodeTool, OpenAIModel, Toolbox } from '@djinn-ai/llm';
+import { getLocals, InteractionStore, RamStoreAdapter } from '@djinn-ai/core';
+import { CodeTool, OpenAIModel, Toolbox } from '@djinn-ai/models';
+import { Agent, AgentStore } from '../dist/index.js';
 
 test('Agent persists synchronously after preModel and after every tool turn; halts if store.save fails', async () => {
   const saves = [];

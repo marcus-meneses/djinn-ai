@@ -1,13 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  Agent,
-  AgentStore,
-  InteractionStore,
-  RamStoreAdapter,
-  redactValue,
-} from '../dist/index.js';
-import { CodeTool, OpenAIModel, Toolbox } from '@djinn-ai/llm';
+import { InteractionStore, RamStoreAdapter } from '@djinn-ai/core';
+import { CodeTool, OpenAIModel, Toolbox, redactValue } from '@djinn-ai/models';
+import { Agent, AgentStore } from '../dist/index.js';
 
 function createSseResponse(chunks) {
   const encoder = new TextEncoder();

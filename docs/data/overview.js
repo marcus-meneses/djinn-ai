@@ -15,28 +15,36 @@ window.DJINN_DOCS.overview = `
   <div class="grid">
     <a class="card" href="#pkg-core" style="text-decoration:none;color:inherit;">
       <div class="card-title">@djinn-ai/core <span class="badge badge-core">0 deps</span></div>
-      <p>Crash-safe <code>DjinnEngine</code> state machine, typed <code>State&lt;Schema&gt;</code>, <code>Flow</code> / <code>Step</code> / <code>SubStep</code>, shared <code>RunScope</code> (<code>getSignal</code>, <code>getLocals</code>), <code>StoreAdapter</code> (<code>File</code>, <code>Ram</code>, <code>Redis</code>), <code>FlowStore</code>, <code>MemoryStore</code>, <code>InteractionStore</code>, and <code>EventStream</code>.</p>
+      <p>Crash-safe <code>DjinnEngine</code> state machine, typed <code>State&lt;Schema&gt;</code>, <code>Flow</code> / <code>Step</code> / <code>SubStep</code>, shared <code>RunScope</code> (<code>getSignal</code>, <code>getLocals</code>), <code>StoreAdapter</code> + <code>RamStoreAdapter</code>, <code>FlowStore</code>, <code>MemoryStore</code>, <code>InteractionStore</code>, and <code>EventStream</code>.</p>
     </a>
-    <a class="card" href="#pkg-llm" style="text-decoration:none;color:inherit;">
-      <div class="card-title">@djinn-ai/llm <span class="badge badge-llm">core + ajv</span></div>
-      <p><code>DjinnLlm</code> router, <code>OpenAIModel</code>, <code>GeminiModel</code>, <code>AnthropicModel</code>, <code>ModelUsage</code> telemetry, SSE streaming, Streamable HTTP <code>Mcp</code> client, <code>CodeTool</code>, <code>LocalTool</code>, secret-blind <code>Dispatcher</code> / <code>DispatcherTool</code>, and <code>Toolbox</code>.</p>
+    <a class="card" href="#pkg-models" style="text-decoration:none;color:inherit;">
+      <div class="card-title">@djinn-ai/models <span class="badge badge-llm">core + ajv</span></div>
+      <p><code>OpenAIModel</code>, <code>GeminiModel</code>, <code>AnthropicModel</code>, <code>TypesafeDecisionModel</code>, <code>GeminiDecisionModel</code>, opt-in parallel <code>act()</code>, <code>BaseTool</code>, <code>ToolProvider</code>, <code>CodeTool</code>, <code>LocalTool</code>, secret-blind <code>Dispatcher</code> / <code>DispatcherTool</code>, <code>memoryTools()</code>, and <code>Toolbox</code>.</p>
     </a>
-    <a class="card" href="#pkg-decision" style="text-decoration:none;color:inherit;">
-      <div class="card-title">@djinn-ai/decision <span class="badge badge-decision">core only</span></div>
-      <p><code>DjinnDecision</code> deterministic router with <code>TypesafeDecisionModel</code> &amp; <code>GeminiDecisionModel</code> (<code>eval</code>, <code>noul</code>, <code>choice</code>, <code>score</code>) and zero third-party deps.</p>
+    <a class="card" href="#pkg-flows" style="text-decoration:none;color:inherit;">
+      <div class="card-title">@djinn-ai/flows <span class="badge badge-decision">subpaths</span></div>
+      <p>Transactional flow runtimes via isolated subpath exports: <code>@djinn-ai/flows/llm</code> (<code>DjinnLlm</code>) and <code>@djinn-ai/flows/decision</code> (<code>DjinnDecision</code>).</p>
     </a>
     <a class="card" href="#pkg-agent" style="text-decoration:none;color:inherit;">
-      <div class="card-title">@djinn-ai/agent <span class="badge badge-agent">core + llm</span></div>
-      <p>Bounded suspendable tool-calling <code>Agent</code> (<code>StatefulAgent</code> &amp; <code>StatelessAgent</code>), <code>AgentManager</code> multi-agent handoffs, <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>), lifecycle security hooks, synchronous per-turn <code>AgentStore</code> persistence, explicit <code>compact()</code>, <code>logger</code>, <code>timeoutMs</code>, and <code>maxInputBytes</code>/<code>maxOutputTokens</code>.</p>
+      <div class="card-title">@djinn-ai/agent <span class="badge badge-agent">core + models</span></div>
+      <p>Bounded suspendable tool-calling <code>Agent</code> (<code>StatefulAgent</code> &amp; <code>StatelessAgent</code>, <code>workers</code>, <code>onComplete</code>), opt-in parallel read-only tool batches, <code>AgentManager</code> (handoffs + worker sorties + <code>drain()</code>), <code>Agent.defaultTools</code>, lifecycle security hooks, and explicit <code>compact()</code>.</p>
     </a>
     <a class="card" href="#pkg-mcp" style="text-decoration:none;color:inherit;">
-      <div class="card-title">@djinn-ai/mcp <span class="badge badge-agent">core + llm</span></div>
-      <p>Framework-agnostic Streamable HTTP <code>McpServer</code> exposing any <code>Toolbox</code> via <code>middleware()</code>, <code>nodeHandler()</code>, or <code>handle()</code>, with optional RFC 9728 OAuth metadata and scoped per-request authorization.</p>
+      <div class="card-title">@djinn-ai/mcp <span class="badge badge-agent">core + models</span></div>
+      <p>Unified Streamable HTTP <code>Mcp</code> client, <code>Tool</code>, OAuth 2.1 client helpers, and framework-agnostic <code>McpServer</code> (<code>middleware()</code>, <code>nodeHandler()</code>, <code>handle()</code>) with RFC 9728 OAuth metadata.</p>
+    </a>
+    <a class="card" href="#pkg-adapters" style="text-decoration:none;color:inherit;">
+      <div class="card-title">@djinn-ai/adapters <span class="badge badge-core">subpaths</span></div>
+      <p>Swappable <code>StoreAdapter</code> backends with zero dependency bleed: <code>/file</code>, <code>/redis</code>, <code>/memoir</code>, <code>/postgres</code>, and <code>/mysql</code>.</p>
+    </a>
+    <a class="card" href="#pkg-skills" style="text-decoration:none;color:inherit;">
+      <div class="card-title">@djinn-ai/skills <span class="badge badge-llm">dev CLI</span></div>
+      <p>Standalone dev-time CLI compiling any Djinn <code>Toolbox</code> into a progressive-disclosure <code>SKILL.md</code> + single-file Node 20+ CLI (plus optional <code>--compile</code> via Bun).</p>
     </a>
   </div>
 
   <div class="callout">
-    <strong>Zero-bloat peer policy:</strong> Node.js 20+, dual ESM/CJS builds with strict TypeScript declarations. Express (<code>^4.18.0 || ^5.0.0</code>) is an optional peer dependency and is never imported at runtime unless you mount <code>.middleware()</code>.
+    <strong>Zero-bloat peer policy:</strong> Node.js 20+, dual ESM/CJS builds with strict TypeScript declarations. Express (<code>^4.18.0 || ^5.0.0</code>), <code>pg</code>, <code>mysql2</code>, and <code>@djinn-ai/mcp</code> (for Memoir) are optional peer dependencies and are never imported unless used.
   </div>
 </section>
 `;

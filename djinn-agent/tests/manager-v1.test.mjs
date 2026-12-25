@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DjinnError, InteractionStore, RamStoreAdapter, getLocals } from '@djinn-ai/core';
-import { CodeTool, OpenAIModel, Toolbox } from '@djinn-ai/llm';
+import { CodeTool, OpenAIModel, Toolbox } from '@djinn-ai/models';
 import { Agent, AgentManager, AgentStore, StatefulAgent, StatelessAgent } from '../dist/index.js';
 
 function makeEchoTool(name = 'echo') {

@@ -3,7 +3,7 @@ import { DjinnError } from '../core/errors.js';
 import type { Json } from '../core/types.js';
 import { assertJson } from '../core/validation.js';
 import { StoreAdapter } from './adapter.js';
-import { FileStoreAdapter } from './file-store-adapter.js';
+import { RamStoreAdapter } from './ram-store-adapter.js';
 
 const DEFAULT_MAX_ENTRIES = 1000;
 const DEFAULT_MAX_RECORD_BYTES = 512 * 1024; // 512 KiB
@@ -129,7 +129,7 @@ export class MemoryStore {
   private readonly maxRecordBytes: number;
 
   constructor(
-    adapter: StoreAdapter = new FileStoreAdapter('.djinn/memory'),
+    adapter: StoreAdapter = new RamStoreAdapter(),
     options: MemoryStoreOptions = {},
   ) {
     if (!(adapter instanceof StoreAdapter)) {

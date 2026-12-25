@@ -1,6 +1,6 @@
 # `@djinn-ai/agent`
 
-Bounded multi-turn tool-calling agent runner built on `@djinn-ai/core` and `@djinn-ai/llm`.
+Bounded multi-turn tool-calling agent runner and multi-agent orchestrator built on `@djinn-ai/core` and `@djinn-ai/models`.
 
 `Agent` runs cleanly either **standalone** (with `OpenAIModel` / `GeminiModel`) or **inside any `DjinnLlm` / `DjinnDecision` `Step` / `SubStep`** (with `context.model`, `context.signal`, and `context.emit`), without duplicating the flow engine or silently retrying failed external tool calls.
 
@@ -9,14 +9,15 @@ Bounded multi-turn tool-calling agent runner built on `@djinn-ai/core` and `@dji
 - **Stateful & stateless modes via `new Agent(options)`:**
   - `new Agent({ ... })` (default, or `stateless: false`) returns a concurrency-safe **`StatefulAgent`** backed by `AgentStore` (defaults to `new AgentStore(new RamStoreAdapter())`, never silently writing files to disk). Serves concurrent users safely via per-`sessionId` `store.exclusive(sessionId)` locking, auto-generating and returning `sessionId` when omitted.
   - `new Agent({ ..., stateless: true })` returns a truly ephemeral **`StatelessAgent`** (rejects `store` and `sessionId`; runs against a fresh per-run `AgentStore(new RamStoreAdapter())`, returns `history`, and discards it).
-- **Multi-agent handoffs via `AgentManager`:**
-  - Coordinates live conversational handoffs across multiple `StatefulAgent` instances (each declaring a unique `id` and optional `description`, sharing the same `StoreAdapter`) under a single audited `sessionId`.
-  - Dynamically injects a scoped `handoff({ to, brief })` tool, stamps entries by `agent` so each specialist only reads/compacts its own slice, preserves a clean user-facing `InteractionStore`, and enforces `maxHandoffs`.
+- **Opt-in parallel read-only tool calls:** Set `allowParallelTools: true` on `new Agent({ ... })` to let the model emit `tool_batch` turns. `Agent` executes a batch concurrently via `Promise.all` **only** when every tool in the batch declares `annotations.readOnlyHint === true` and is non-suspending; otherwise falls back to sequential execution and guarantees zero unmatched `callId`s if a `suspend: true` tool appears in a batch.
+- **Multi-agent handoffs & worker sorties via `AgentManager`:**
+  - **Handoffs:** Coordinates live conversational handoffs across multiple `StatefulAgent` instances (each declaring a unique `id` and optional `description`, sharing the same `StoreAdapter`) under a single audited `sessionId`, injecting `handoff({ to, brief })` and preserving a clean user-facing `InteractionStore`.
+  - **Worker Sorties:** Any regular `Agent` can declare `workers: [statelessWorkerA, statelessWorkerB]` (each `StatelessAgent` must declare `id`, `description`, and `onComplete`). Declaring `workers` attaches a built-in suspending `sortie` tool; when a managed agent returns a `sortie` call from a turn, `AgentManager` runs awaited workers in parallel or spawns `wait: false` workers detached (`manager.drain()`), feeding results back to the calling agent.
 - **Built-in `Agent.defaultTools` & suspending tools (`suspend: true`):**
   - `Agent.defaultTools` is a real `Toolbox` containing the built-in `clarify` and `confirm` tools (`suspend: true`). When the model calls any tool with `suspend: true` (built-in or custom), `run()` pauses immediately with `{ ok: true, status: 'suspended', value: { tool, args, turns, trace, history } }`.
   - Disable built-in tools with standard `Toolbox.disable()`: `new Agent({ ..., defaultTools: Agent.defaultTools.disable(['clarify', 'confirm']) })`.
 - **Optional durable session store (`store` + `sessionId`):**
-  - Pass `store: new AgentStore(new FileStoreAdapter('./.djinn-agent'))` (or `RamStoreAdapter` / `RedisStoreAdapter` / any `StoreAdapter`) to persist conversation & tool history automatically under per-session exclusive locks, with lock-safe `agent.deleteSession()`, `MemoryStore` + `memoryTools()` for tagged cross-session memory, and aggregated `ModelUsage` telemetry (`result.value.usage` & `agent.on('model.usage', ...)`).
+  - Pass `store: new AgentStore(new FileStoreAdapter('./.djinn-agent'))` (from `@djinn-ai/adapters/file`, or `/redis`, `/memoir`, `/postgres`, `/mysql`, or `RamStoreAdapter` from `@djinn-ai/core`) to persist conversation & tool history automatically under per-session exclusive locks, with lock-safe `agent.deleteSession()`, `MemoryStore` + `memoryTools()` for tagged cross-session memory, and aggregated `ModelUsage` telemetry (`result.value.usage` & `agent.on('model.usage', ...)`).
   - `agent.run({ input, sessionId? })` auto-generates a `sessionId` when omitted and returns it on every result so multi-user Express/HTTP servers can resume sessions across requests without manual history plumbing.
 - **Live streaming via `.on()`:** Register `agent.on('agent.tool.start', ...)`, `agent.on('agent.tool.end', ...)`, `agent.on('agent.context.compacted', ...)`, and `agent.on('text.delta', ...)` once, then call `await agent.run({ input })` normally. Real SSE token streaming is used only when a `'text.delta'` or `'*'` listener is attached.
 - **Explicit context compaction (opt-in, zero magic):** Call `agent.compact(nextHistory)` from inside a custom `CodeTool` handler while inspecting `agent.history` (scoped per request via `AsyncLocalStorage` so concurrent runs stay isolated), or pass `onTurnEnd: ({ history, turn, usage, compact }) => ...` to `run()` (with real turn `usage` for batch compaction). Mid-turn calls are staged and applied at the turn boundary after all `tool_result` entries are appended, validated against empty/orphaned tool results, persisted to `AgentStore`, and announced via `agent.context.compacted`.
@@ -29,7 +30,8 @@ Bounded multi-turn tool-calling agent runner built on `@djinn-ai/core` and `@dji
 ## Usage
 
 ```ts
-import { CodeTool, Mcp, OpenAIModel, Toolbox } from '@djinn-ai/llm';
+import { OpenAIModel, Toolbox } from '@djinn-ai/models';
+import { Mcp } from '@djinn-ai/mcp';
 import { Agent } from '@djinn-ai/agent';
 
 const deepwiki = await Mcp.provide({ url: 'https://mcp.deepwiki.com/mcp' });
@@ -80,7 +82,7 @@ async onExecute(context) {
 Compaction is 100% caller-controlled via a standard `CodeTool` + `Toolbox`:
 
 ```ts
-import { CodeTool, Toolbox } from '@djinn-ai/llm';
+import { CodeTool, Toolbox } from '@djinn-ai/models';
 import { Agent, type StatefulAgent } from '@djinn-ai/agent';
 
 let agent!: StatefulAgent;

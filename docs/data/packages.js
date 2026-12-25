@@ -149,61 +149,24 @@ Step.wait(opts: { resume: string; instructions: string; output?: Json; result?: 
     </div>
     <div class="related-links">
       <span>Implementations:</span>
-      <a class="cls-link" href="#cls-FileStoreAdapter">FileStoreAdapter</a>
       <a class="cls-link" href="#cls-RamStoreAdapter">RamStoreAdapter</a>
+      <a class="cls-link" href="#cls-FileStoreAdapter">FileStoreAdapter</a>
       <a class="cls-link" href="#cls-RedisStoreAdapter">RedisStoreAdapter</a>
+      <a class="cls-link" href="#cls-MemoirStoreAdapter">MemoirStoreAdapter</a>
+      <a class="cls-link" href="#cls-PostgresStoreAdapter">PostgresStoreAdapter</a>
+      <a class="cls-link" href="#cls-MysqlStoreAdapter">MysqlStoreAdapter</a>
     </div>
   </div>
 
-  <div class="class-block" id="cls-FileStoreAdapter">
-    <h3><code>FileStoreAdapter</code> &amp; <code id="cls-RamStoreAdapter">RamStoreAdapter</code></h3>
-    <p>Built-in adapters: <code>FileStoreAdapter</code> persists atomic JSON files on disk (single-process Node.js), while <code>RamStoreAdapter</code> stores isolated JSON snapshots in RAM for tests and ephemeral runs.</p>
+  <div class="class-block" id="cls-RamStoreAdapter">
+    <h3><code>RamStoreAdapter</code></h3>
+    <p>In-memory <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> storing isolated deep-cloned JSON snapshots in RAM. Default adapter when <code>store</code> is omitted on <code>DjinnEngine</code>, <code>FlowStore</code>, <code>AgentStore</code>, <code>MemoryStore</code>, <code>InteractionStore</code>, and ephemeral <code>StatelessAgent</code> runs (never silently writes files on disk). For durable/distributed adapters, see <a href="#pkg-adapters"><code>@djinn-ai/adapters</code></a>.</p>
     <div class="code-wrap">
-      <div class="code-header"><span>Stub — FileStoreAdapter &amp; RamStoreAdapter</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">class FileStoreAdapter extends StoreAdapter {
-  readonly directory: string;
-  constructor(directory?: string); // default '.djinn/sessions'
-}
-
-class RamStoreAdapter extends StoreAdapter {
+      <div class="code-header"><span>Stub — RamStoreAdapter</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">class RamStoreAdapter extends StoreAdapter {
   get size(): number;
   clear(): void;
 }</code></pre>
-    </div>
-  </div>
-
-  <div class="class-block" id="cls-RedisStoreAdapter">
-    <h3><code>RedisStoreAdapter</code></h3>
-    <p>Zero-third-party-dependency distributed Redis <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> built directly into <code>@djinn-ai/core</code> with a native RESP2 TCP/TLS client, password/ACL <code>AUTH</code>, <code>SET NX PX</code> locks, automatic lease renewal, and atomic Lua compare-and-delete release. Interchangeable with <a href="#cls-FileStoreAdapter"><code>FileStoreAdapter</code></a> and <a href="#cls-RamStoreAdapter"><code>RamStoreAdapter</code></a>.</p>
-    <div class="code-wrap">
-      <div class="code-header"><span>Stub — RedisStoreAdapter</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">class RedisStoreAdapter extends StoreAdapter {
-  readonly keyPrefix: string;
-  constructor(options?: {
-    url?: string;              // e.g. 'redis://:secret@127.0.0.1:6379/0' or 'rediss://...'
-    host?: string;             // default '127.0.0.1'
-    port?: number;             // default 6379
-    username?: string;
-    password?: string;
-    db?: number;               // default 0
-    tls?: boolean;
-    connectTimeoutMs?: number; // default 5000
-    keyPrefix?: string;        // default 'djinn'
-    lockTtlMs?: number;        // default 30000
-    lockWaitMs?: number;       // default 15000
-    lockPollMs?: number;       // default 25
-    client?: RedisClientLike;  // optional external client
-  });
-  ping(): Promise&lt;string&gt;;
-  close(): Promise&lt;void&gt;;
-}
-
-// One-line interchangeable swap between disk and Redis:
-import { FileStoreAdapter, FlowStore, RedisStoreAdapter, type StoreAdapter } from '@djinn-ai/core';
-const adapter: StoreAdapter = process.env.REDIS_HOST
-  ? new RedisStoreAdapter({ host: process.env.REDIS_HOST, password: process.env.REDIS_PASSWORD, keyPrefix: 'myapp' })
-  : new FileStoreAdapter('./.djinn');
-const flowStore = new FlowStore(adapter);</code></pre>
     </div>
   </div>
 
@@ -214,7 +177,7 @@ const flowStore = new FlowStore(adapter);</code></pre>
       <div class="code-header"><span>Stub — FlowStore</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">class FlowStore {
   readonly adapter: StoreAdapter;
-  constructor(adapter?: StoreAdapter); // defaults to new FileStoreAdapter('.djinn/sessions')
+  constructor(adapter?: StoreAdapter); // defaults to new RamStoreAdapter()
   exclusive&lt;T&gt;(id: string, operation: () =&gt; Promise&lt;T&gt;): Promise&lt;T&gt;;
   load(id: string): Promise&lt;FlowSession | null&gt;;
   save(session: FlowSession): Promise&lt;void&gt;;
@@ -225,7 +188,7 @@ const flowStore = new FlowStore(adapter);</code></pre>
 
   <div class="class-block" id="cls-MemoryStore">
     <h3><code>MemoryStore</code></h3>
-    <p>ID-bound, tagged key-value memory store wrapping any <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> (File, RAM, or Redis). Every read and write is scoped to an explicit <code>id</code>, supporting lookup by <code>id</code>, by <code>tag</code>, by <code>key</code>, case-insensitive term search through values, and <code>snapshot()</code> for bootstrapping <code>State</code> in <code>DjinnLlm</code> / <code>DjinnDecision</code>.</p>
+    <p>ID-bound, tagged key-value memory store wrapping any <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> (RAM, File, Redis, Memoir, PostgreSQL, or MySQL). Every read and write is scoped to an explicit <code>id</code>, supporting lookup by <code>id</code>, by <code>tag</code>, by <code>key</code>, case-insensitive term search through values, and <code>snapshot()</code> for bootstrapping <code>State</code> in <code>DjinnLlm</code> / <code>DjinnDecision</code>.</p>
     <div class="code-wrap">
       <div class="code-header"><span>Stub — MemoryStore &amp; memoryTools()</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">class MemoryStore {
@@ -240,7 +203,8 @@ const flowStore = new FlowStore(adapter);</code></pre>
   clear(id: string): Promise&lt;void&gt;;
 }
 
-// Expose MemoryStore to any Agent via @djinn-ai/llm or @djinn-ai/agent:
+// Expose MemoryStore to any Agent via @djinn-ai/models:
+import { memoryTools } from '@djinn-ai/models';
 const box = memoryTools(memoryStore, { id: 'user-42' }); // pinned id (or omit id / pass allowedIds)</code></pre>
     </div>
   </div>
@@ -278,41 +242,14 @@ const transcript = await interactions.list(sessionId, { offset: 0, limit: 50 });
     </div>
   </div>
 
-  <!-- ============================ djinn-llm ============================== -->
-  <h2 id="pkg-llm">djinn-llm <span class="badge badge-llm">@djinn-ai/llm</span> <span class="badge badge-llm">core + ajv</span></h2>
-  <p>LLM-routed flow runtime, concrete OpenAI/Gemini/Anthropic model clients with SSE streaming and token accounting, plus universal tooling (<code>CodeTool</code>, <code>LocalTool</code>, <code>Mcp</code>, <code>Toolbox</code>).</p>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/llm"></div></div>
-
-  <div class="class-block" id="cls-DjinnLlm">
-    <h3><code>DjinnLlm&lt;Schema&gt;</code></h3>
-    <p>LLM-powered flow runtime built on <a href="#cls-DjinnEngine"><code>DjinnEngine</code></a>. Extracts transient user intent before selecting permitted flows and injects <code>ctx.model</code> into every step and substep.</p>
-    <div class="code-wrap">
-      <div class="code-header"><span>Stub — DjinnLlm</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">class DjinnLlm&lt;Schema = StateData&gt; {
-  constructor(options: {
-    model: LlmModel;
-    flows: Flow&lt;Schema&gt;[];
-    store: FlowStore;
-    state?: State&lt;Schema&gt;;
-    logger?: Logger | LogHandler;
-    stream?: EventStream;
-    timeoutMs?: number;
-  });
-  createSession(opts?: CreateSessionOptions&lt;Schema&gt;): Promise&lt;CreateSessionResult&gt;;
-  interact(req: Interaction): Promise&lt;InteractionResult&gt;;
-  execute(req: Execution&lt;Schema&gt;): Promise&lt;ExecutionResult&gt;;
-  recover(id: string, opts?: RecoveryOptions): Promise&lt;InteractionResult&gt;;
-  rollback(sessionId: string): Promise&lt;void&gt;;
-  deleteSession(sessionId: string): Promise&lt;void&gt;;
-  on(type: StreamEventType | '*', handler: StreamHandler): () =&gt; void;
-  middleware(opts?: MiddlewareOptions): DjinnMiddleware;
-}</code></pre>
-    </div>
-  </div>
+  <!-- ============================ djinn-models =========================== -->
+  <h2 id="pkg-models">djinn-models <span class="badge badge-llm">@djinn-ai/models</span> <span class="badge badge-llm">core + ajv</span></h2>
+  <p>Provider-neutral LLM (<code>OpenAIModel</code>, <code>GeminiModel</code>, <code>AnthropicModel</code>) and Decision (<code>TypesafeDecisionModel</code>, <code>GeminiDecisionModel</code>) models, plus universal tooling (<code>BaseTool</code>, <code>ToolProvider</code>, <code>CodeTool</code>, <code>LocalTool</code>, <code>Dispatcher</code>, <code>memoryTools</code>, <code>Toolbox</code>).</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/models"></div></div>
 
   <div class="class-block" id="cls-LlmModel">
     <h3><code>LlmModel</code> — <code id="cls-OpenAIModel">OpenAIModel</code>, <code id="cls-GeminiModel">GeminiModel</code>, <code id="cls-AnthropicModel">AnthropicModel</code></h3>
-    <p>Provider-specific LLM clients sharing one constructor (<code>LlmModelOptions</code>), per-instance rate limiting, Ajv schema validation, automatic SSE streaming, and <code>ModelUsage</code> telemetry.</p>
+    <p>Provider-specific LLM clients sharing one constructor (<code>LlmModelOptions</code>), per-instance rate limiting, Ajv schema validation, automatic SSE streaming, <code>ModelUsage</code> telemetry, and opt-in parallel tool calls (<code>allowParallelTools: true</code>).</p>
     <div class="code-wrap">
       <div class="code-header"><span>Stub — LlmModel &amp; concrete providers</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">interface LlmModelOptions {
@@ -321,35 +258,63 @@ const transcript = await interactions.list(sessionId, { offset: 0, limit: 50 });
   apiKey?: string;
   headers?: Record&lt;string, string&gt;;
   timeoutMs?: number;
+  maxInputBytes?: number;
+  maxOutputTokens?: number;
   rateLimit?: { requestsPerMinute?: number; maxConcurrent?: number; cooldownMs?: number; maxWaitMs?: number } | false;
   fetch?: typeof globalThis.fetch;
 }
 
 new OpenAIModel(options);    // Chat Completions API (OpenAI &amp; compatible endpoints)
 new GeminiModel(options);    // Google Gemini generateContent / streamGenerateContent
-new AnthropicModel(options); // Anthropic Claude Messages API (/v1/messages)
+new AnthropicModel(options); // Anthropic Claude Messages API (/v1/messages, promptCache: true)
 
 // Shared methods on every LlmModel:
 model.respond(instructions, input, schema?): Promise&lt;ModelResponse&lt;T&gt;&gt;;
 model.respondStream(instructions, input, onDelta): Promise&lt;ModelResponse&lt;string&gt;&gt;;
-model.act({ instructions, input, toolbox, messages?, requireTool?, onDelta? }): Promise&lt;ModelResponse&lt;ActResult&gt;&gt;;
+model.act({ instructions, input, toolbox, messages?, requireTool?, allowParallelTools?, onDelta? }): Promise&lt;ModelResponse&lt;ActResult&gt;&gt;;
 model.eval(criteria, input): Promise&lt;ModelResponse&lt;EvalResult&gt;&gt;;
 model.rate(criteria, input, interval?): Promise&lt;ModelResponse&lt;RateResult&gt;&gt;;
 model.on(type, handler): () =&gt; void;</code></pre>
     </div>
   </div>
 
-  <div class="class-block" id="cls-CodeTool">
-    <h3><code>CodeTool</code> &amp; <code id="cls-LocalTool">LocalTool</code></h3>
-    <p>Each instance defines exactly one tool: <code>CodeTool</code> runs an in-process TypeScript handler; <code>LocalTool</code> runs a local stdio subprocess. Both support Ajv input validation, timeouts, <code>AbortSignal</code>, and <code>suspend: true</code> for human-in-the-loop pauses in <a href="#cls-Agent"><code>Agent</code></a>.</p>
+  <div class="class-block" id="cls-DecisionModel">
+    <h3><code>DecisionModel</code> — <code id="cls-TypesafeDecisionModel">TypesafeDecisionModel</code>, <code id="cls-GeminiDecisionModel">GeminiDecisionModel</code> &amp; <code id="cls-DecisionError">DecisionError</code></h3>
+    <p>Hardened Decision API clients with safe HTTP 401/403/404/429/5xx error normalization (no raw upstream body leakage), <code>redirect: 'error'</code>, opt-in per-instance <code>rateLimit</code>, redacted diagnostics, and <code>model.usage</code> telemetry.</p>
     <div class="code-wrap">
-      <div class="code-header"><span>Stub — CodeTool &amp; LocalTool</span><button class="copy-btn">Copy</button></div>
+      <div class="code-header"><span>Stub — DecisionModel &amp; DecisionError</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">new TypesafeDecisionModel({ model: 'decision-latest', apiKey?: string, baseURL?: string, rateLimit?: DecisionRateLimit | false });
+new GeminiDecisionModel({ model: 'gemini-decisions', apiKey?: string, baseURL?: string, rateLimit?: DecisionRateLimit | false });
+
+// Methods on DecisionModel &amp; ctx.decision:
+decision.eval(criteria, state?): Promise&lt;DecisionNoulAnswer&gt;;
+decision.noul(instructions, state?): Promise&lt;DecisionNoulAnswer&gt;;
+decision.choice(options, instructions, state?): Promise&lt;DecisionChoiceAnswer&gt;;
+decision.score(rubric, instructions, state?): Promise&lt;DecisionScoreAnswer&gt;;
+decision.respond({ state, questions }): Promise&lt;{ answers: Record&lt;string, DecisionAnswer&gt;; usage?: ModelUsage }&gt;;
+
+class DecisionError extends DjinnError {
+  readonly retryable: boolean;
+  readonly retryAfterMs?: number;
+  toProblem(): InteractionProblem;
+}</code></pre>
+    </div>
+  </div>
+
+  <div class="class-block" id="cls-CodeTool">
+    <h3><code>CodeTool</code>, <code id="cls-LocalTool">LocalTool</code> &amp; <code id="cls-Toolbox">Toolbox</code></h3>
+    <p><code>CodeTool</code> and <code>LocalTool</code> extend <code>BaseTool</code>; <code>Mcp</code> (from <code>@djinn-ai/mcp</code>) extends <code>ToolProvider</code>. <code>Toolbox</code> composes any mix of <code>BaseTool | ToolProvider</code> and is the sole allowlist/denylist scope manager.</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — CodeTool, LocalTool &amp; Toolbox</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">new CodeTool({
   name: string,
   description: string,
   inputSchema?: ToolInputSchema,
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean },
   handler?: (args: Record&lt;string, Json&gt;, ctx: { signal: AbortSignal }) =&gt; Json | Promise&lt;Json&gt;,
   suspend?: boolean, // true =&gt; handler optional; suspends Agent turn
+  async?: boolean,   // true =&gt; detaches execution, returns { status: 'dispatched', jobId }, requires onComplete
+  onComplete?: (result: ToolCallResult, ctx: { jobId: string; args: Record&lt;string, Json&gt; }) =&gt; void | Promise&lt;void&gt;,
   timeoutMs?: number,
 });
 
@@ -362,37 +327,20 @@ new LocalTool({
   env?: Record&lt;string, string&gt;,
   inputSchema?: ToolInputSchema,
   suspend?: boolean,
+  async?: boolean,
+  onComplete?: (result: ToolCallResult, ctx: { jobId: string; args: Record&lt;string, Json&gt; }) =&gt; void | Promise&lt;void&gt;,
   timeoutMs?: number,
   maxOutputBytes?: number,
-});</code></pre>
-    </div>
-  </div>
-
-  <div class="class-block" id="cls-Mcp">
-    <h3><code>Mcp</code> (Client) &amp; <code id="cls-Toolbox">Toolbox</code></h3>
-    <p><code>Mcp.provide()</code> discovers tools once from a remote Streamable HTTP MCP server into inner <code>Tool</code> instances. <code>Toolbox</code> composes any mix of <code>CodeTool</code>, <code>LocalTool</code>, <code>Tool</code>, and <code>Mcp</code> and is the sole allowlist/denylist scope manager.</p>
-    <div class="code-wrap">
-      <div class="code-header"><span>Stub — Mcp.provide() &amp; Toolbox</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">const mcp = await Mcp.provide({
-  url: 'https://mcp.example.com/mcp',
-  apiKey?: string | (() =&gt; string | Promise&lt;string&gt;), // static key or rotating OAuth token getter
-  headers?: Record&lt;string, string&gt;,
-  prefix?: string,
-  timeoutMs?: number,
 });
-await mcp.close();
-
-// Zero-dep OAuth 2.1 helpers (pure fetch + node:crypto):
-// discoverMcpOAuth, registerMcpOAuthClient, createMcpAuthUrl,
-// exchangeMcpOAuthCode, refreshMcpOAuthToken
 
 class Toolbox {
-  constructor(entries?: (CodeTool | LocalTool | Tool | Mcp)[]);
-  register(entry: CodeTool | LocalTool | Tool | Mcp): this;
+  constructor(entries?: (BaseTool | ToolProvider)[]);
+  register(entry: BaseTool | ToolProvider): this;
   enable(names: readonly string[]): Toolbox;  // immutable allowlist view
   disable(names: readonly string[]): Toolbox; // immutable denylist view
   list(): ToolDescription[];
   describe(name: string): ToolDescription;
+  drain(): Promise&lt;void&gt;;
   call(name: string, args?: Record&lt;string, Json&gt;, opts?: { signal?: AbortSignal; locals?: Record&lt;string, unknown&gt; }): Promise&lt;ToolCallResult&gt;;
 }</code></pre>
     </div>
@@ -400,11 +348,11 @@ class Toolbox {
 
   <div class="class-block" id="cls-Dispatcher">
     <h3><code>Dispatcher</code> &amp; <code id="cls-DispatcherTool">DispatcherTool</code></h3>
-    <p>Secret-blind, template-driven HTTP tools built into <code>@djinn-ai/llm</code> (and re-exported by <code>@djinn-ai/agent</code>). <code>Dispatcher</code> owns <code>baseURL</code>, default headers, static <code>vault</code> secrets, <a href="#cls-MemoryStore"><code>MemoryStore</code></a> bindings, redirect blocking, and recursive <code>redactKeys</code>. <code>DispatcherTool extends CodeTool</code> composes directly into any <a href="#cls-Toolbox"><code>Toolbox</code></a>; the LLM only sees <code>name</code>, <code>description</code>, and <code>inputSchema</code>.</p>
+    <p>Secret-blind, template-driven HTTP tools built into <code>@djinn-ai/models</code>. <code>Dispatcher</code> owns <code>baseURL</code>, default headers, static <code>vault</code> secrets, <a href="#cls-MemoryStore"><code>MemoryStore</code></a> bindings, redirect blocking, and recursive <code>redactKeys</code>. <code>DispatcherTool extends CodeTool</code> composes directly into any <a href="#cls-Toolbox"><code>Toolbox</code></a>; the LLM only sees <code>name</code>, <code>description</code>, and <code>inputSchema</code>.</p>
     <div class="code-wrap">
       <div class="code-header"><span>Example — Secret-Blind HTTP Tools in a Standard Toolbox</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">import { MemoryStore, RamStoreAdapter } from '@djinn-ai/core';
-import { Dispatcher, DispatcherTool, Toolbox } from '@djinn-ai/llm';
+import { Dispatcher, DispatcherTool, Toolbox } from '@djinn-ai/models';
 
 const memory = new MemoryStore(new RamStoreAdapter());
 await memory.set('user-42', 'accountId', 'acct_987');
@@ -437,51 +385,58 @@ const toolbox = new Toolbox([getInvoice]);</code></pre>
     </div>
   </div>
 
-  <!-- ============================ djinn-decision ========================= -->
-  <h2 id="pkg-decision">djinn-decision <span class="badge badge-decision">@djinn-ai/decision</span> <span class="badge badge-decision">core only</span></h2>
-  <p>Zero-third-party-dependency deterministic Decision-API runtime and hardened provider models.</p>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/decision"></div></div>
+  <!-- ============================ djinn-flows ============================ -->
+  <h2 id="pkg-flows">djinn-flows <span class="badge badge-decision">@djinn-ai/flows</span> <span class="badge badge-decision">subpaths</span></h2>
+  <p>Transactional flow runtimes built on <code>@djinn-ai/core</code> + <code>@djinn-ai/models</code> via two isolated subpath exports: <code>@djinn-ai/flows/llm</code> and <code>@djinn-ai/flows/decision</code>.</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/flows"></div></div>
 
-  <div class="class-block" id="cls-DjinnDecision">
-    <h3><code>DjinnDecision&lt;Schema&gt;</code></h3>
-    <p>Drop-in deterministic alternative to <a href="#cls-DjinnLlm"><code>DjinnLlm</code></a> sharing the exact same constructor shape, <code>Flow</code>/<code>Step</code>/<code>State</code>/<code>FlowStore</code> contracts, and methods (<code>createSession</code>, <code>interact</code>, <code>execute</code>, <code>recover</code>, <code>rollback</code>, <code>deleteSession</code>, <code>on</code>, <code>middleware</code>). Injects <code>ctx.decision</code> into steps and validates that routed flows are permitted.</p>
-  </div>
-
-  <div class="class-block" id="cls-DecisionModel">
-    <h3><code>DecisionModel</code> — <code id="cls-TypesafeDecisionModel">TypesafeDecisionModel</code>, <code id="cls-GeminiDecisionModel">GeminiDecisionModel</code> &amp; <code id="cls-DecisionError">DecisionError</code></h3>
-    <p>Hardened Decision API clients with safe HTTP 401/403/404/429/5xx error normalization (no raw upstream body leakage), <code>redirect: 'error'</code>, opt-in per-instance <code>rateLimit</code>, redacted diagnostics, and <code>model.usage</code> telemetry.</p>
+  <div class="class-block" id="cls-DjinnLlm">
+    <h3><code>DjinnLlm&lt;Schema&gt;</code> <span class="badge badge-llm">@djinn-ai/flows/llm</span></h3>
+    <p>LLM-powered flow runtime built on <a href="#cls-DjinnEngine"><code>DjinnEngine</code></a>. Extracts transient user intent before selecting permitted flows and injects <code>ctx.model</code> into every step and substep.</p>
     <div class="code-wrap">
-      <div class="code-header"><span>Stub — DecisionModel &amp; DecisionError</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">new TypesafeDecisionModel({ model: 'decision-latest', apiKey?: string, baseURL?: string, rateLimit?: DecisionRateLimit | false });
-new GeminiDecisionModel({ model: 'gemini-decisions', apiKey?: string, baseURL?: string, rateLimit?: DecisionRateLimit | false });
+      <div class="code-header"><span>Stub — DjinnLlm</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { DjinnLlm } from '@djinn-ai/flows/llm';
 
-// Methods on DecisionModel &amp; ctx.decision:
-decision.eval(criteria, state?): Promise&lt;DecisionNoulAnswer&gt;;
-decision.noul(instructions, state?): Promise&lt;DecisionNoulAnswer&gt;;
-decision.choice(options, instructions, state?): Promise&lt;DecisionChoiceAnswer&gt;;
-decision.score(rubric, instructions, state?): Promise&lt;DecisionScoreAnswer&gt;;
-decision.respond({ state, questions }): Promise&lt;{ answers: Record&lt;string, DecisionAnswer&gt;; usage?: ModelUsage }&gt;;
-
-class DecisionError extends DjinnError {
-  readonly retryable: boolean;
-  readonly retryAfterMs?: number;
-  toProblem(): InteractionProblem;
+class DjinnLlm&lt;Schema = StateData&gt; {
+  constructor(options: {
+    model: LlmModel;
+    flows: Flow&lt;Schema&gt;[];
+    store?: FlowStore; // defaults to new FlowStore(new RamStoreAdapter())
+    state?: State&lt;Schema&gt;;
+    interactions?: InteractionStore;
+    logger?: Logger | LogHandler;
+    stream?: EventStream;
+    timeoutMs?: number;
+  });
+  createSession(opts?: CreateSessionOptions&lt;Schema&gt;): Promise&lt;CreateSessionResult&gt;;
+  interact(req: Interaction): Promise&lt;InteractionResult&gt;;
+  execute(req: Execution&lt;Schema&gt;): Promise&lt;ExecutionResult&gt;;
+  recover(id: string, opts?: RecoveryOptions): Promise&lt;InteractionResult&gt;;
+  rollback(sessionId: string): Promise&lt;void&gt;;
+  deleteSession(sessionId: string): Promise&lt;void&gt;;
+  on(type: StreamEventType | '*', handler: StreamHandler): () =&gt; void;
+  middleware(opts?: MiddlewareOptions): DjinnMiddleware;
 }</code></pre>
     </div>
   </div>
 
+  <div class="class-block" id="cls-DjinnDecision">
+    <h3><code>DjinnDecision&lt;Schema&gt;</code> <span class="badge badge-decision">@djinn-ai/flows/decision</span></h3>
+    <p>Drop-in deterministic alternative to <a href="#cls-DjinnLlm"><code>DjinnLlm</code></a> sharing the exact same constructor shape, <code>Flow</code>/<code>Step</code>/<code>State</code>/<code>FlowStore</code> contracts, and methods. Injects <code>ctx.decision</code> into steps and validates that routed flows are permitted.</p>
+  </div>
+
   <!-- ============================ djinn-agent ============================ -->
-  <h2 id="pkg-agent">djinn-agent <span class="badge badge-agent">@djinn-ai/agent</span> <span class="badge badge-agent">core + llm</span></h2>
-  <p>Bounded, suspendable multi-turn tool-calling agent runtime with durable session storage.</p>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/llm @djinn-ai/agent"></div></div>
+  <h2 id="pkg-agent">djinn-agent <span class="badge badge-agent">@djinn-ai/agent</span> <span class="badge badge-agent">core + models</span></h2>
+  <p>Bounded, suspendable multi-turn tool-calling agent runtime, opt-in parallel read-only tool batches, and multi-agent orchestration (handoffs + sorties).</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/models @djinn-ai/agent"></div></div>
 
   <div class="class-block" id="cls-Agent">
     <h3><code>Agent</code> — <code id="cls-StatefulAgent">StatefulAgent</code> &amp; <code id="cls-StatelessAgent">StatelessAgent</code></h3>
-    <p><code>new Agent(options)</code> returns a concurrency-safe, store-backed <code>StatefulAgent</code> by default (defaults to <code>new AgentStore(new RamStoreAdapter())</code>; isolates concurrent users per <code>sessionId</code>) or a truly ephemeral <code>StatelessAgent</code> when <code>stateless: true</code> (rejects <code>store</code>/<code>sessionId</code>, runs in ephemeral RAM, returns <code>history</code>). Exposes <code>Agent.defaultTools</code> (<code>clarify</code>, <code>confirm</code>).</p>
+    <p><code>new Agent(options)</code> returns a concurrency-safe, store-backed <code>StatefulAgent</code> by default (defaults to <code>new AgentStore(new RamStoreAdapter())</code>; isolates concurrent users per <code>sessionId</code>) or a truly ephemeral <code>StatelessAgent</code> when <code>stateless: true</code> (rejects <code>store</code>/<code>sessionId</code>, runs in ephemeral RAM, returns <code>history</code>). Set <code>allowParallelTools: true</code> to execute multi-tool batches concurrently via <code>Promise.all</code> <strong>only</strong> when every tool in the batch declares <code>annotations.readOnlyHint === true</code> and is non-suspending.</p>
     <div class="code-wrap">
       <div class="code-header"><span>Stub — Agent, StatefulAgent &amp; StatelessAgent</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">const stateful = new Agent({ id?, description?, model, toolbox, instructions, store?, interactions?, logger?, timeoutMs?, maxInputBytes?, maxOutputTokens?, exposeToolSchemas?, preModel?, preToolUse?, postToolUse?, postModel?, streamWindowChars? }); // =&gt; StatefulAgent
-const stateless = new Agent({ id?, description?, model, toolbox, instructions, stateless: true, logger?, timeoutMs?, maxInputBytes?, maxOutputTokens?, preModel?, preToolUse?, postToolUse?, postModel? }); // =&gt; StatelessAgent
+      <pre><code class="lang-ts">const stateful = new Agent({ id?, description?, model, toolbox, instructions, workers?, onComplete?, store?, interactions?, allowParallelTools?, logger?, timeoutMs?, maxInputBytes?, maxOutputTokens?, exposeToolSchemas?, preModel?, preToolUse?, postToolUse?, postModel?, streamWindowChars? }); // =&gt; StatefulAgent
+const stateless = new Agent({ id?, description?, model, toolbox, instructions, stateless: true, workers?, onComplete?, allowParallelTools?, logger?, timeoutMs?, maxInputBytes?, maxOutputTokens?, preModel?, preToolUse?, postToolUse?, postModel? }); // =&gt; StatelessAgent
 
 // Built-in suspendable tools (Toolbox instance):
 Agent.defaultTools;                          // clarify + confirm
@@ -490,23 +445,29 @@ Agent.defaultTools.disable(['confirm']);     // clarify only
 // Run &amp; lifecycle:
 const res = await stateful.run({ input, sessionId?, signal?, timeoutMs?, maxInputBytes?, maxOutputTokens?, locals?, maxTurns?, onEvent?, onTurnEnd?, preModel?, preToolUse?, postToolUse?, postModel? });
 await stateful.deleteSession(res.value.sessionId); // lock-safe store deletion
+await stateful.drain();                            // drains in-flight async: true tools
 await stateless.run({ input, history?, signal?, timeoutMs?, maxInputBytes?, maxOutputTokens?, locals?, onTurnEnd? });
 agent.on(type, handler);</code></pre>
     </div>
   </div>
 
   <div class="class-block" id="cls-AgentManager">
-    <h3><code>AgentManager</code></h3>
-    <p>Coordinates live multi-agent handoffs across <code>StatefulAgent</code> instances (unique <code>id</code> + shared <code>StoreAdapter</code>) on a single audited <code>sessionId</code>. Dynamically injects a scoped <code>handoff({ to, brief })</code> tool and keeps each specialist's history slice isolated.</p>
+    <h3><code>AgentManager</code> (Handoffs &amp; Worker Sorties)</h3>
+    <p>Coordinates sequential conversational <strong>handoffs</strong> across <code>StatefulAgent</code> instances (unique <code>id</code> + shared <code>StoreAdapter</code>) on a single audited <code>sessionId</code>, and manages parallel/detached <strong>sorties</strong> whenever a managed agent with <code>workers</code> (<code>StatelessAgent[]</code>, each with <code>id</code>, <code>description</code>, and <code>onComplete</code>) returns a <code>sortie</code> call from a turn.</p>
     <div class="code-wrap">
-      <div class="code-header"><span>Stub — AgentManager</span><button class="copy-btn">Copy</button></div>
-      <pre><code class="lang-ts">const manager = new AgentManager({
-  agents: [triage, billing],
-  initial: 'triage',
-  handoffs: { triage: ['billing'], billing: ['triage'] },
+      <div class="code-header"><span>Stub — AgentManager with Handoffs &amp; Worker Sorties</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">const pricing = new Agent({ id: 'pricing', description: 'Calculates SKU price', stateless: true, model, toolbox, instructions, onComplete: res =&gt; {} });
+const coordinator = new Agent({ id: 'coordinator', model, toolbox, instructions, workers: [pricing] });
+
+const manager = new AgentManager({
+  agents: [coordinator, billing],
+  initial: 'coordinator',
+  handoffs: { coordinator: ['billing'], billing: ['coordinator'] },
+  signal: appShutdown.signal, // optional lifecycle signal for wait: false workers
   store, interactions?, maxHandoffs?, timeoutMs?, maxInputBytes?, maxOutputTokens?, logger?,
 });
 const res = await manager.run({ input, sessionId?, signal?, timeoutMs?, maxInputBytes?, maxOutputTokens?, locals?, onEvent? });
+await manager.drain();
 await manager.deleteSession(sessionId);</code></pre>
     </div>
   </div>
@@ -518,7 +479,7 @@ await manager.deleteSession(sessionId);</code></pre>
       <div class="code-header"><span>Stub — AgentStore</span><button class="copy-btn">Copy</button></div>
       <pre><code class="lang-ts">class AgentStore {
   readonly adapter: StoreAdapter;
-  constructor(adapter?: StoreAdapter); // defaults to new FileStoreAdapter('.djinn/agent-sessions')
+  constructor(adapter?: StoreAdapter); // defaults to new RamStoreAdapter()
   exclusive&lt;T&gt;(id: string, operation: () =&gt; Promise&lt;T&gt;): Promise&lt;T&gt;;
   load(id: string): Promise&lt;AgentSession | null&gt;;
   save(session: AgentSession): Promise&lt;void&gt;;
@@ -528,9 +489,27 @@ await manager.deleteSession(sessionId);</code></pre>
   </div>
 
   <!-- ============================ djinn-mcp ============================== -->
-  <h2 id="pkg-mcp">djinn-mcp <span class="badge badge-agent">@djinn-ai/mcp</span> <span class="badge badge-agent">core + llm</span></h2>
-  <p>Framework-agnostic Streamable HTTP / JSON-RPC 2.0 MCP server exposing any Djinn <a href="#cls-Toolbox"><code>Toolbox</code></a>.</p>
-  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/llm @djinn-ai/mcp"></div></div>
+  <h2 id="pkg-mcp">djinn-mcp <span class="badge badge-agent">@djinn-ai/mcp</span> <span class="badge badge-agent">core + models</span></h2>
+  <p>Unified Streamable HTTP / JSON-RPC 2.0 MCP client (<code>Mcp</code>, <code>Tool</code>, OAuth 2.1 helpers) and framework-agnostic MCP server (<code>McpServer</code>).</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/models @djinn-ai/mcp"></div></div>
+
+  <div class="class-block" id="cls-Mcp">
+    <h3><code>Mcp</code> (Client) &amp; OAuth 2.1 Helpers</h3>
+    <p><code>Mcp.provide()</code> discovers tools once from a remote Streamable HTTP MCP server into inner <code>Tool</code> instances (extending <code>ToolProvider</code> / <code>BaseTool</code> so it plugs straight into any <a href="#cls-Toolbox"><code>Toolbox</code></a>). Includes zero-dep OAuth 2.1 helpers (<code>discoverMcpOAuth</code>, <code>registerMcpOAuthClient</code>, <code>createMcpAuthUrl</code>, <code>exchangeMcpOAuthCode</code>, <code>refreshMcpOAuthToken</code>).</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — Mcp.provide()</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { Mcp } from '@djinn-ai/mcp';
+
+const mcp = await Mcp.provide({
+  url: 'https://mcp.example.com/mcp',
+  apiKey?: string | (() =&gt; string | Promise&lt;string&gt;), // static key or rotating OAuth token getter
+  headers?: Record&lt;string, string&gt;,
+  prefix?: string,
+  timeoutMs?: number,
+});
+await mcp.close();</code></pre>
+    </div>
+  </div>
 
   <div class="class-block" id="cls-McpServer">
     <h3><code>McpServer</code></h3>
@@ -564,6 +543,94 @@ app.get('/.well-known/oauth-protected-resource', mcpServer.oauthMetadataMiddlewa
 app.all('/mcp', mcpServer.middleware());         // Express / Connect / Polka
 http.createServer(mcpServer.nodeHandler());      // node:http
 const res = await mcpServer.handle(httpRequest); // Fastify / Koa / Hono / custom</code></pre>
+    </div>
+  </div>
+
+  <!-- ============================ djinn-adapters ========================= -->
+  <h2 id="pkg-adapters">djinn-adapters <span class="badge badge-core">@djinn-ai/adapters</span> <span class="badge badge-core">subpaths</span></h2>
+  <p>Swappable <a href="#cls-StoreAdapter"><code>StoreAdapter</code></a> backends exposed as isolated subpath exports with optional peer dependencies and zero dependency bleed. Every adapter passes the shared conformance suite (<code>FlowStore</code>, <code>AgentStore</code>, <code>MemoryStore</code>, <code>InteractionStore</code>).</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/adapters"></div></div>
+
+  <div class="class-block" id="cls-FileStoreAdapter">
+    <h3><code>FileStoreAdapter</code> <span class="badge badge-core">@djinn-ai/adapters/file</span></h3>
+    <p>Single-process atomic JSON file persistence on disk (zero extra dependencies).</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — FileStoreAdapter</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { FileStoreAdapter } from '@djinn-ai/adapters/file';
+const adapter = new FileStoreAdapter('./.djinn/sessions');</code></pre>
+    </div>
+  </div>
+
+  <div class="class-block" id="cls-RedisStoreAdapter">
+    <h3><code>RedisStoreAdapter</code> <span class="badge badge-core">@djinn-ai/adapters/redis</span></h3>
+    <p>Zero-dependency distributed Redis adapter with native RESP2 TCP/TLS client (<code>RespRedisClient</code>), <code>SET NX PX</code> locks, lease renewal, and atomic Lua compare-and-delete release.</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — RedisStoreAdapter</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { RedisStoreAdapter } from '@djinn-ai/adapters/redis';
+const adapter = new RedisStoreAdapter({
+  host: process.env.REDIS_HOST,
+  password: process.env.REDIS_PASSWORD,
+  keyPrefix: 'myapp',
+});</code></pre>
+    </div>
+  </div>
+
+  <div class="class-block" id="cls-MemoirStoreAdapter">
+    <h3><code>MemoirStoreAdapter</code> <span class="badge badge-core">@djinn-ai/adapters/memoir</span></h3>
+    <p>Native Memoir MCP backend using <code>freeform: true</code> namespaces, verbatim full-replace <code>memoir_upsert</code>, and TTL lease locks (optional peer <code>@djinn-ai/mcp</code>).</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — MemoirStoreAdapter</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { MemoirStoreAdapter } from '@djinn-ai/adapters/memoir';
+const adapter = await MemoirStoreAdapter.connect({
+  url: 'http://127.0.0.1:3100/mcp',
+  apiKey: process.env.MEMOIR_API_KEY!,
+  namespace: 'djinn',
+});
+// await adapter.close();</code></pre>
+    </div>
+  </div>
+
+  <div class="class-block" id="cls-PostgresStoreAdapter">
+    <h3><code>PostgresStoreAdapter</code> <span class="badge badge-core">@djinn-ai/adapters/postgres</span></h3>
+    <p>PostgreSQL <code>JSONB</code> store using session-level <code>pg_advisory_lock</code> with <code>AsyncLocalStorage</code> checked-out client reuse so nested locks never starve a bounded pool (optional peer <code>pg</code>).</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — PostgresStoreAdapter</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { Pool } from 'pg';
+import { PostgresStoreAdapter } from '@djinn-ai/adapters/postgres';
+const adapter = new PostgresStoreAdapter({ pool: new Pool(), tableName: 'djinn_store' });</code></pre>
+    </div>
+  </div>
+
+  <div class="class-block" id="cls-MysqlStoreAdapter">
+    <h3><code>MysqlStoreAdapter</code> <span class="badge badge-core">@djinn-ai/adapters/mysql</span></h3>
+    <p>MySQL 8.0+ <code>JSON</code> store using 64-char SHA-256 <code>GET_LOCK</code>/<code>RELEASE_LOCK</code> with <code>AsyncLocalStorage</code> connection reuse for nested locks (optional peer <code>mysql2</code>).</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>Stub — MysqlStoreAdapter</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import mysql from 'mysql2/promise';
+import { MysqlStoreAdapter } from '@djinn-ai/adapters/mysql';
+const adapter = new MysqlStoreAdapter({ pool: mysql.createPool(process.env.MYSQL_URL!), tableName: 'djinn_store' });</code></pre>
+    </div>
+  </div>
+
+  <!-- ============================ djinn-skills =========================== -->
+  <h2 id="pkg-skills">djinn-skills <span class="badge badge-llm">@djinn-ai/skills</span> <span class="badge badge-llm">dev CLI</span></h2>
+  <p>Standalone dev-time CLI that compiles any Djinn <a href="#cls-Toolbox"><code>Toolbox</code></a> into a progressive-disclosure <code>SKILL.md</code> + single-file executable Node 20+ CLI (<code>.mjs</code>) and optional Bun binary (<code>--compile</code>) — keeping <code>esbuild</code> completely out of the 6 core runtime packages.</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="-D @djinn-ai/skills"></div></div>
+
+  <div class="class-block" id="cls-compileSkill">
+    <h3><code>djinn-skills</code> CLI &amp; <code>compileSkill()</code></h3>
+    <p>Intended for <strong>trusted local and coding agents</strong> (Claude Code, Cursor, Codex, Antigravity) so teams maintain one <code>Toolbox</code> source of truth across in-process <code>Agent</code>s, HTTP <code>McpServer</code>s, and local agent skills.</p>
+    <div class="code-wrap">
+      <div class="code-header"><span>CLI &amp; Programmatic Usage</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">// CLI:
+// npx @djinn-ai/skills ./src/toolbox.ts --out ./.agents/skills/my-skill [--compile]
+
+import { compileSkill } from '@djinn-ai/skills';
+const result = await compileSkill({
+  entry: './src/toolbox.ts',
+  outDir: './.agents/skills/my-skill',
+  name: 'my-skill',
+});</code></pre>
     </div>
   </div>
 </section>
