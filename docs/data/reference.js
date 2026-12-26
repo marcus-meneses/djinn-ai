@@ -63,13 +63,22 @@ window.DJINN_DOCS.reference = `
     <p>Token and latency telemetry emitted whenever a provider reports usage (including OpenAI, Gemini, and Anthropic cached prompt tokens).</p>
   </div>
 
-  <div class="event-card ref-item" data-search="agent.turn.start agent.turn.end agent.tool.start agent.tool.end durationMs">
+  <div class="event-card ref-item" data-search="agent.turn.start agent.turn.end agent.tool.start agent.tool.end callId durationMs">
     <div class="event-card-head">
       <code>agent.turn.start</code> / <code>agent.tool.start</code> / <code>agent.tool.end</code> / <code>agent.turn.end</code>
       <span class="badge badge-agent">Agent</span>
     </div>
-    <code>{ type: 'agent.tool.start', turn: number, tool: string, args: Record&lt;string, Json&gt; }</code>
-    <p>Full lifecycle telemetry for every turn and tool invocation inside <code>Agent.run()</code>.</p>
+    <code>{ type: 'agent.tool.start', turn: number, tool: string, callId?: string, args: Record&lt;string, Json&gt; }</code>
+    <p>Full lifecycle telemetry for every turn and tool invocation inside <code>Agent.run()</code> (including <code>callId</code> for correlating parallel read-only tool batches in <code>@djinn-ai/otel</code>).</p>
+  </div>
+
+  <div class="event-card ref-item" data-search="agent.handoff agent.sortie.start agent.sortie.end manager worker">
+    <div class="event-card-head">
+      <code>agent.handoff</code> / <code>agent.sortie.start</code> / <code>agent.sortie.end</code>
+      <span class="badge badge-agent">AgentManager</span>
+    </div>
+    <code>{ type: 'agent.handoff', from: string, to: string, sessionId?: string }</code>
+    <p>Emitted by <code>AgentManager</code> when transferring control between <code>StatefulAgent</code>s or dispatching/completing awaited or detached worker sorties.</p>
   </div>
 
   <div class="event-card ref-item" data-search="agent.context.compacted compact history sessionId turn previousEntries compactedEntries">

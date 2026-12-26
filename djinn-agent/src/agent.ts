@@ -2,9 +2,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import {
   assertJson,
+  createAgentMiddleware,
   Diagnostics,
   DjinnError,
   EventStream,
+  extractImageParts,
   InteractionStore,
   RamStoreAdapter,
   runWithScope,
@@ -12,9 +14,11 @@ import {
   validateLocals,
   validatePositiveInt,
   validateTimeoutMs,
+  type DjinnMiddleware,
   type InteractionProblem,
   type Json,
   type LoggerInput,
+  type MiddlewareOptions,
   type ModelUsage,
   type StreamEventByType,
   type StreamEventType,
@@ -36,6 +40,8 @@ const DEFAULT_MAX_TURNS = 6;
 const MAX_ALLOWED_TURNS = 50;
 const DEFAULT_MAX_TOOL_RESULT_BYTES = 24 * 1024;
 const MAX_ALLOWED_TOOL_RESULT_BYTES = 1024 * 1024;
+const DEFAULT_MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+const MAX_ALLOWED_MEDIA_BYTES = 20 * 1024 * 1024;
 
 const CLARIFY_TOOL = new CodeTool({
   name: 'clarify',
@@ -113,6 +119,8 @@ export interface AgentOptions extends AgentHooks {
   maxTurns?: number;
   /** Maximum UTF-8 byte size per tool result sent back in model toolHistory (default 24576 / 24 KiB). */
   maxToolResultBytes?: number;
+  /** Maximum UTF-8 byte size for multimodal image blocks preserved in tool results (default 5 MiB). */
+  maxMediaBytes?: number;
   /** Optional pre-flight maximum UTF-8 request body size in bytes overriding model default (non-mutating). */
   maxInputBytes?: number;
   /** Optional native provider output token cap overriding model default (non-mutating). */
@@ -460,7 +468,25 @@ function mergeToolboxes(userToolbox: Toolbox, extraToolbox: Toolbox): Toolbox {
   return merged;
 }
 
-function boundToolResult(value: Json, maxBytes: number): Json {
+function boundToolResult(value: Json, maxBytes: number, maxMediaBytes = DEFAULT_MAX_MEDIA_BYTES): Json {
+  const { images, sanitized } = extractImageParts(value);
+  if (images.length > 0) {
+    const mediaBytes = images.reduce((acc, img) => acc + Buffer.byteLength(img.data, 'utf8'), 0);
+    if (mediaBytes <= maxMediaBytes) {
+      const sanitizedBytes = Buffer.byteLength(JSON.stringify(sanitized), 'utf8');
+      if (sanitizedBytes <= maxBytes) {
+        return value;
+      }
+      return {
+        content: [
+          { type: 'text', text: JSON.stringify(boundToolResult(sanitized, maxBytes, maxMediaBytes)) },
+          ...images.map(img => ({ type: 'image', mimeType: img.mimeType, data: img.data })),
+        ],
+      };
+    }
+    // Over maxMediaBytes: fall back to sanitized text-only placeholder
+    return boundToolResult(sanitized, maxBytes, maxMediaBytes);
+  }
   const serialized = JSON.stringify(value);
   const bytes = Buffer.byteLength(serialized, 'utf8');
   if (bytes <= maxBytes) return value;
@@ -476,18 +502,18 @@ function stampAgent<T extends AgentHistoryEntry>(entry: T, agentId: string | und
   return { ...entry, agent: agentId };
 }
 
-function formatBatchItem(step: AgentTraceStep, maxToolResultBytes: number): AgentToolBatchEntryItem {
+function formatBatchItem(step: AgentTraceStep, maxToolResultBytes: number, maxMediaBytes = DEFAULT_MAX_MEDIA_BYTES): AgentToolBatchEntryItem {
   const meta = {
     ...(step.callId ? { callId: step.callId } : {}),
     ...(step.thoughtSignature ? { thoughtSignature: step.thoughtSignature } : {}),
   };
   return step.result.ok
-    ? { tool: step.tool, args: structuredClone(step.args), ok: true, result: boundToolResult(step.result.value, maxToolResultBytes), ...meta }
+    ? { tool: step.tool, args: structuredClone(step.args), ok: true, result: boundToolResult(step.result.value, maxToolResultBytes, maxMediaBytes), ...meta }
     : { tool: step.tool, args: structuredClone(step.args), ok: false, error: { code: step.result.problem.code, message: step.result.problem.message }, ...meta };
 }
 
-function formatTraceEntry(step: AgentTraceStep, maxToolResultBytes: number, agentId: string | undefined): AgentHistoryEntry {
-  const item = formatBatchItem(step, maxToolResultBytes);
+function formatTraceEntry(step: AgentTraceStep, maxToolResultBytes: number, agentId: string | undefined, maxMediaBytes = DEFAULT_MAX_MEDIA_BYTES): AgentHistoryEntry {
+  const item = formatBatchItem(step, maxToolResultBytes, maxMediaBytes);
   return {
     role: 'tool',
     ...item,
@@ -613,6 +639,7 @@ class AgentCore {
   readonly interactions: InteractionStore | undefined;
   readonly maxTurns: number;
   readonly maxToolResultBytes: number;
+  readonly maxMediaBytes: number;
   readonly maxInputBytes: number | undefined;
   readonly maxOutputTokens: number | undefined;
   readonly stream: EventStream;
@@ -714,6 +741,13 @@ class AgentCore {
     this.interactions = options.interactions;
     this.maxTurns = validateMaxTurns(options.maxTurns, DEFAULT_MAX_TURNS);
     this.maxToolResultBytes = validateMaxToolResultBytes(options.maxToolResultBytes);
+    if (
+      options.maxMediaBytes !== undefined &&
+      (!Number.isSafeInteger(options.maxMediaBytes) || options.maxMediaBytes <= 0 || options.maxMediaBytes > MAX_ALLOWED_MEDIA_BYTES)
+    ) {
+      throw new DjinnError('INVALID_AGENT', `Agent maxMediaBytes must be an integer between 1 and ${MAX_ALLOWED_MEDIA_BYTES}`, 400);
+    }
+    this.maxMediaBytes = options.maxMediaBytes ?? DEFAULT_MAX_MEDIA_BYTES;
     this.maxInputBytes = maxInputBytes;
     this.maxOutputTokens = maxOutputTokens;
     this.stream = options.stream ?? new EventStream();
@@ -1172,7 +1206,7 @@ class AgentCore {
         const executeSingleToolCall = async (call: ActToolCall): Promise<AgentTraceStep> => {
           const { name, args, callId, thoughtSignature } = call;
           this.logs.emit('debug', 'agent.tool.start', { turn, tool: name });
-          this.stream.emit({ type: 'agent.tool.start', turn, tool: name, args: structuredClone(args) });
+          this.stream.emit({ type: 'agent.tool.start', turn, tool: name, args: structuredClone(args), ...(callId ? { callId } : {}) });
           const toolStarted = Date.now();
           let callResult: ToolCallResult;
           let blockedByPreTool = false;
@@ -1218,7 +1252,7 @@ class AgentCore {
             }
           }
           this.logs.emit('debug', 'agent.tool.end', { turn, tool: name, ok: callResult!.ok, durationMs: Date.now() - toolStarted });
-          this.stream.emit({ type: 'agent.tool.end', turn, tool: name, ok: callResult!.ok, durationMs: Date.now() - toolStarted });
+          this.stream.emit({ type: 'agent.tool.end', turn, tool: name, ok: callResult!.ok, durationMs: Date.now() - toolStarted, ...(callId ? { callId } : {}) });
           return {
             turn,
             tool: name,
@@ -1256,11 +1290,11 @@ class AgentCore {
               precedingSteps.push(step);
             }
             if (precedingSteps.length === 1) {
-              workingHistory.push(formatTraceEntry(precedingSteps[0]!, this.maxToolResultBytes, this.id));
+              workingHistory.push(formatTraceEntry(precedingSteps[0]!, this.maxToolResultBytes, this.id, this.maxMediaBytes));
             } else {
               workingHistory.push(stampAgent({
                 role: 'tool_batch',
-                calls: precedingSteps.map(s => formatBatchItem(s, this.maxToolResultBytes)),
+                calls: precedingSteps.map(s => formatBatchItem(s, this.maxToolResultBytes, this.maxMediaBytes)),
               }, this.id));
             }
           }
@@ -1291,7 +1325,7 @@ class AgentCore {
         if (batchCalls.length === 1) {
           const step = await executeSingleToolCall(batchCalls[0]!);
           trace.push(step);
-          turnHistoryEntry = formatTraceEntry(step, this.maxToolResultBytes, this.id);
+          turnHistoryEntry = formatTraceEntry(step, this.maxToolResultBytes, this.id, this.maxMediaBytes);
         } else {
           // Safety gate: execute concurrently ONLY when every tool in the batch declares annotations.readOnlyHint === true.
           const allReadOnly = batchCalls.every(call => turnToolbox.describe(call.name)?.annotations?.readOnlyHint === true);
@@ -1307,7 +1341,7 @@ class AgentCore {
           for (const step of batchSteps) trace.push(step);
           turnHistoryEntry = stampAgent({
             role: 'tool_batch',
-            calls: batchSteps.map(step => formatBatchItem(step, this.maxToolResultBytes)),
+            calls: batchSteps.map(step => formatBatchItem(step, this.maxToolResultBytes, this.maxMediaBytes)),
           }, this.id);
         }
         workingHistory.push(turnHistoryEntry);
@@ -1445,6 +1479,11 @@ export class StatefulAgent {
     }
   }
 
+  /** Express/HTTP middleware supporting both JSON and `Accept: text/event-stream` SSE streaming. */
+  middleware(options?: MiddlewareOptions): DjinnMiddleware {
+    return createAgentMiddleware(req => this.run(req), options);
+  }
+
   on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;
   on(type: '*', handler: StreamHandler): () => void;
   on(type: StreamEventType | '*', handler: (event: never) => void): () => void {
@@ -1538,6 +1577,18 @@ export class StatelessAgent {
    */
   compact(nextHistory: readonly AgentHistoryEntry[]): void {
     this.core.compact(nextHistory);
+  }
+
+  /** Express/HTTP middleware supporting both JSON and `Accept: text/event-stream` SSE streaming. */
+  middleware(options?: MiddlewareOptions): DjinnMiddleware {
+    return createAgentMiddleware(
+      req => this.run({
+        input: req.input,
+        signal: req.signal,
+        ...(req.onEvent ? { onEvent: req.onEvent } : {}),
+      }),
+      options,
+    );
   }
 
   on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;

@@ -41,10 +41,22 @@ window.DJINN_DOCS.overview = `
       <div class="card-title">@djinn-ai/skills <span class="badge badge-llm">dev CLI</span></div>
       <p>Standalone dev-time CLI compiling any Djinn <code>Toolbox</code> into a progressive-disclosure <code>SKILL.md</code> + single-file Node 20+ CLI (plus optional <code>--compile</code> via Bun).</p>
     </a>
+    <a class="card" href="#pkg-otel" style="text-decoration:none;color:inherit;">
+      <div class="card-title">@djinn-ai/otel <span class="badge badge-core">OTel</span></div>
+      <p>Zero-intrusion OpenTelemetry adapter (<code>attachOtel()</code>) mapping <code>EventStream</code> lifecycle events and <code>model.usage</code> into GenAI semantic spans.</p>
+    </a>
+    <a class="card" href="#pkg-client" style="text-decoration:none;color:inherit;">
+      <div class="card-title">@djinn-ai/client <span class="badge badge-decision">0 deps</span></div>
+      <p>Browser/edge SSE SDK (<code>DjinnClient</code>) + React hooks subpath (<code>@djinn-ai/client/react</code>: <code>useDjinn</code>, <code>useDjinnAgent</code>) talking to Djinn JSON + SSE middleware.</p>
+    </a>
+    <a class="card" href="#pkg-evals" style="text-decoration:none;color:inherit;">
+      <div class="card-title">@djinn-ai/evals <span class="badge badge-agent">evals CLI</span></div>
+      <p>Deterministic tool/flow assertions, LLM-as-a-judge rubrics (<code>runEval</code>), baseline regression diffing (<code>compareBaseline</code>), and CI CLI (<code>djinn-evals</code>).</p>
+    </a>
   </div>
 
   <div class="callout">
-    <strong>Zero-bloat peer policy:</strong> Node.js 20+, dual ESM/CJS builds with strict TypeScript declarations. Express (<code>^4.18.0 || ^5.0.0</code>), <code>pg</code>, <code>mysql2</code>, and <code>@djinn-ai/mcp</code> (for Memoir) are optional peer dependencies and are never imported unless used.
+    <strong>Zero-bloat peer policy:</strong> Node.js 20+, dual ESM/CJS builds with strict TypeScript declarations. Express (<code>^4.18.0 || ^5.0.0</code>), <code>pg</code>, <code>mysql2</code>, <code>@opentelemetry/api</code>, <code>react</code>, and <code>@djinn-ai/mcp</code> (for Memoir) are optional peer dependencies and are never imported unless used.
   </div>
 </section>
 `;

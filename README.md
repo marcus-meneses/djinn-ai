@@ -8,13 +8,16 @@ Transactional, crash-safe conversational flow, tool-calling, and MCP runtimes fo
 
 | Package | Path | Runtime Dependencies | Highlights |
 | --- | --- | --- | --- |
-| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, typed `State<Schema>`, `StoreAdapter`, `RamStoreAdapter`, `FlowStore`, `MemoryStore`, `InteractionStore`, `RunScope`, `ModelUsage`, `Logger`, `EventStream`, `Step`/`SubStep`/`Flow` helpers, optional Express middleware |
-| [`@djinn-ai/models`](djinn-models/README.md) | `djinn-models/` | `@djinn-ai/core`, `ajv` | `OpenAIModel`, `GeminiModel`, `AnthropicModel`, `TypesafeDecisionModel`, `GeminiDecisionModel`, opt-in parallel `act()` (`allowParallelTools`), `BaseTool`, `ToolProvider`, `Toolbox`, `CodeTool`, `LocalTool`, `Dispatcher`, `DispatcherTool`, `selectFields`, `redactValue`, `memoryTools()` |
+| [`@djinn-ai/core`](djinn-core/README.md) | `djinn-core/` | None | `DjinnEngine`, typed `State<Schema>`, `ContentPart` multimodal helpers, `StoreAdapter`, `RamStoreAdapter`, `FlowStore`, `MemoryStore`, `InteractionStore`, `RunScope`, `ModelUsage`, `Logger`, `EventStream`, `Step`/`SubStep`/`Flow` helpers, optional JSON + SSE Express middleware |
+| [`@djinn-ai/models`](djinn-models/README.md) | `djinn-models/` | `@djinn-ai/core`, `ajv` | `OpenAIModel`, `GeminiModel`, `AnthropicModel` (native multimodal `ContentPart[]`), `TypesafeDecisionModel`, `GeminiDecisionModel`, opt-in parallel `act()` (`allowParallelTools`), `BaseTool`, `ToolProvider`, `Toolbox`, `CodeTool`, `LocalTool`, `Dispatcher`, `DispatcherTool`, `selectFields`, `redactValue`, `memoryTools()` |
 | [`@djinn-ai/flows`](djinn-flows/README.md) | `djinn-flows/` | `@djinn-ai/core`, `@djinn-ai/models` | Subpath exports `@djinn-ai/flows/llm` (`DjinnLlm`) and `@djinn-ai/flows/decision` (`DjinnDecision`) |
-| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/models` | `Agent` factory (`StatefulAgent` / `StatelessAgent`, `workers`, `onComplete`), `AgentManager` (handoffs + worker sorties + `drain()`), opt-in parallel read-only tool batches, `Agent.defaultTools` (`clarify`, `confirm`), lifecycle hooks, `compact()`, `.on()` streaming |
-| [`@djinn-ai/mcp`](djinn-mcp/README.md) | `djinn-mcp/` | `@djinn-ai/core`, `@djinn-ai/models` | `Mcp` Streamable HTTP client, `Tool`, OAuth 2.1 client helpers, `McpServer` (RFC 9728 OAuth, Express/Node/framework-agnostic handlers) |
-| [`@djinn-ai/adapters`](djinn-adapters/README.md) | `djinn-adapters/` | `@djinn-ai/core` (+ optional peers) | Isolated subpath exports: `/file`, `/redis`, `/memoir`, `/postgres`, `/mysql` |
+| [`@djinn-ai/agent`](djinn-agent/README.md) | `djinn-agent/` | `@djinn-ai/core`, `@djinn-ai/models` | `Agent` factory (`StatefulAgent` / `StatelessAgent`, `workers`, `onComplete`, `maxMediaBytes`, `.middleware()`), `AgentManager` (handoffs + worker sorties + `drain()`), opt-in parallel read-only tool batches, `Agent.defaultTools` (`clarify`, `confirm`), lifecycle hooks, `compact()`, `.on()` streaming |
+| [`@djinn-ai/mcp`](djinn-mcp/README.md) | `djinn-mcp/` | `@djinn-ai/core`, `@djinn-ai/models` | `Mcp` Streamable HTTP client, `Tool`, OAuth 2.1 client helpers, `McpServer` (RFC 9728 OAuth, Express/Node/framework-agnostic handlers, native MCP image pass-through) |
+| [`@djinn-ai/adapters`](djinn-adapters/README.md) | `djinn-adapters/` | `@djinn-ai/core` (+ optional peers) | Isolated subpath exports: `/file`, `/redis`, `/memoir`, `/postgres`, `/mysql`, plus Docker live CI (`test:live`) |
 | [`@djinn-ai/skills`](djinn-skills/README.md) | `djinn-skills/` | `@djinn-ai/models`, `esbuild` | Dev-time CLI compiling any Djinn `Toolbox` into a single-file Node CLI (`.mjs`) + `SKILL.md` (+ optional `--compile` via Bun) |
+| `@djinn-ai/otel` | `djinn-otel/` | `@djinn-ai/core` (+ optional `@opentelemetry/api`) | `attachOtel()` mapping `EventStream` + `model.usage` into OpenTelemetry GenAI semantic spans |
+| `@djinn-ai/client` | `djinn-client/` | None (+ optional `react`) | Browser/edge SSE SDK (`DjinnClient`) + React hooks subpath (`@djinn-ai/client/react`: `useDjinn`, `useDjinnAgent`) |
+| `@djinn-ai/evals` | `djinn-evals/` | `@djinn-ai/core`, `@djinn-ai/models` | `runEval()`, `compareBaseline()`, `formatEvalTable()`, and `djinn-evals` CLI for deterministic + LLM-as-a-judge regression suites |
 
 > Express is an optional peer dependency and is never imported at runtime by any package.
 
@@ -232,6 +235,12 @@ Compile any Djinn `Toolbox` into a progressive-disclosure `SKILL.md` + single-fi
 ```sh
 npx @djinn-ai/skills ./src/toolbox.ts --out ./.agents/skills/my-skill
 ```
+
+## Observability, Browser SSE Client & Evals (`v2.1.0`)
+
+- **OpenTelemetry (`@djinn-ai/otel`):** `attachOtel(agentOrDjinn, { tracer })` maps `EventStream` lifecycle events and `model.usage` into nested OpenTelemetry spans with `gen_ai.*` attributes.
+- **Browser / Edge SSE Client (`@djinn-ai/client` + `/react`):** Mount `djinn.middleware()`, `agent.middleware()`, or `manager.middleware()` on your HTTP server (automatically negotiates SSE when `Accept: text/event-stream` is sent) and consume live token/tool streams via `new DjinnClient({ url })`, `useDjinn()`, or `useDjinnAgent()`.
+- **Eval Harness (`@djinn-ai/evals`):** Run deterministic tool/flow assertions and LLM-as-a-judge rubrics with `runEval()`, diff against saved baselines with `compareBaseline()`, or invoke `npx djinn-evals ./evals/suite.mjs --baseline ./baseline.json --fail-on-regression`.
 
 ## Development
 

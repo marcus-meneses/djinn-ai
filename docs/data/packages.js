@@ -633,5 +633,76 @@ const result = await compileSkill({
 });</code></pre>
     </div>
   </div>
+
+  <!-- ============================ djinn-otel ============================= -->
+  <h2 id="pkg-otel">djinn-otel <span class="badge badge-core">@djinn-ai/otel</span> <span class="badge badge-core">optional @opentelemetry/api</span></h2>
+  <p>Subscribes to any Djinn runtime's <a href="#cls-EventStream"><code>EventStream</code></a> (<code>DjinnLlm</code>, <code>DjinnDecision</code>, <code>Agent</code>, <code>AgentManager</code>, or <code>LlmModel</code>) and emits nested OpenTelemetry spans with GenAI semantic attributes (<code>gen_ai.request.model</code>, <code>gen_ai.usage.*</code>) without adding OTel dependencies to <code>@djinn-ai/core</code>.</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/otel @opentelemetry/api"></div></div>
+
+  <div class="class-block" id="cls-attachOtel">
+    <h3><code>attachOtel()</code></h3>
+    <div class="code-wrap">
+      <div class="code-header"><span>Example — Tracing an Agent or Flow Runtime</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { trace } from '@opentelemetry/api';
+import { attachOtel } from '@djinn-ai/otel';
+
+const detach = attachOtel(agent, {
+  tracer: trace.getTracer('my-service'),
+  spanPrefix: 'djinn',     // default
+  recordInputs: false,     // opt-in; never records secrets by default
+});
+// ... run agent / flow ...
+detach();</code></pre>
+    </div>
+  </div>
+
+  <!-- ============================ djinn-client =========================== -->
+  <h2 id="pkg-client">djinn-client <span class="badge badge-decision">@djinn-ai/client</span> <span class="badge badge-decision">0 deps + /react</span></h2>
+  <p>Zero-dependency browser/edge SSE client (<code>DjinnClient</code>) and optional React hooks subpath (<code>@djinn-ai/client/react</code>: <code>useDjinn</code>, <code>useDjinnAgent</code>) designed for <code>djinn.middleware()</code>, <code>agent.middleware()</code>, and <code>manager.middleware()</code> (which automatically stream SSE frames when <code>Accept: text/event-stream</code> is sent).</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="@djinn-ai/client"></div></div>
+
+  <div class="class-block" id="cls-DjinnClient">
+    <h3><code>DjinnClient</code> &amp; React Hooks (<code>@djinn-ai/client/react</code>)</h3>
+    <div class="code-wrap">
+      <div class="code-header"><span>Example — Streaming SSE from Agent Middleware</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { DjinnClient } from '@djinn-ai/client';
+
+const client = new DjinnClient({ url: '/api/agent', stream: true });
+const result = await client.send('What is the weather in Tokyo?', {
+  onDelta: text =&gt; process.stdout.write(text),
+  onEvent: event =&gt; console.log(event.type),
+});
+// client.sessionId &amp; client.token are captured automatically for the next turn.
+
+// React hooks:
+import { useDjinn, useDjinnAgent } from '@djinn-ai/client/react';</code></pre>
+    </div>
+  </div>
+
+  <!-- ============================ djinn-evals ============================ -->
+  <h2 id="pkg-evals">djinn-evals <span class="badge badge-agent">@djinn-ai/evals</span> <span class="badge badge-agent">core + models</span></h2>
+  <p>Lightweight evaluation harness for Djinn flows and agents: deterministic assertions (<code>expectedFlow</code>, <code>expectedTools</code>, <code>expectedStatus</code>, <code>assert</code>), LLM-as-a-judge rubrics (<code>judgeModel</code> via <code>model.eval()</code>), baseline regression diffing (<code>compareBaseline</code>), and the <code>djinn-evals</code> CLI.</p>
+  <div class="pkg-install"><div class="install-slot" data-pkg="-D @djinn-ai/evals"></div></div>
+
+  <div class="class-block" id="cls-runEval">
+    <h3><code>runEval()</code>, <code>compareBaseline()</code> &amp; <code>djinn-evals</code> CLI</h3>
+    <div class="code-wrap">
+      <div class="code-header"><span>Example — Programmatic &amp; CLI Evaluation</span><button class="copy-btn">Copy</button></div>
+      <pre><code class="lang-ts">import { runEval, compareBaseline, formatEvalTable } from '@djinn-ai/evals';
+
+const report = await runEval({
+  name: 'support-suite',
+  target: agent,
+  judgeModel: model,
+  cases: [
+    { id: 'refund', input: 'Check refund status for #42', expectedTools: ['lookup_order'], rubric: 'Gives a clear, accurate status.' },
+  ],
+});
+console.log(formatEvalTable(report));
+
+// CLI:
+// npx djinn-evals ./evals/suite.mjs --out ./latest.json --baseline ./baseline.json --fail-on-regression</code></pre>
+    </div>
+  </div>
 </section>
 `;

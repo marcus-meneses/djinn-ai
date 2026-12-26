@@ -22,6 +22,14 @@ export type { RunLocals, RunScopeState, RunScopeOptions, ActiveScopeMeta } from 
 export { EventStream } from './core/stream.js';
 export type { ModelUsage, StreamEvent, StreamEventType, StreamEventByType, StreamHandler } from './core/stream.js';
 export { assertJson, validateId, validateFlowSession, validOutcome } from './core/validation.js';
+export {
+  isContentPart,
+  isContentPartArray,
+  formatMediaPlaceholder,
+  sanitizeMediaValue,
+  extractImageParts,
+} from './core/content.js';
+export type { ContentPart } from './core/content.js';
 export { Step, Flow } from './core/types.js';
 export { SubStep } from './core/substep.js';
 export { next, wait, complete, fail, delegate, restart } from './core/transitions.js';
@@ -40,7 +48,7 @@ export type {
   InteractionListOptions,
   InteractionStoreOptions,
 } from './storage/interaction-store.js';
-export { createMiddleware } from './integrations/express.js';
+export { createMiddleware, createAgentMiddleware, wantsSse, beginSseResponse, writeSseFrame } from './integrations/express.js';
 export type { LogHandler, LoggerInput } from './core/logger.js';
 export type {
   Json,
@@ -84,4 +92,11 @@ export type {
   LogLevel,
   RecoveryOptions,
 } from './core/types.js';
-export type { DjinnMiddleware, MiddlewareResponse, MiddlewareOptions, MiddlewareNext } from './integrations/express.js';
+export type {
+  DjinnMiddleware,
+  MiddlewareRequest,
+  MiddlewareResponse,
+  MiddlewareOptions,
+  MiddlewareNext,
+  AgentMiddlewareRunInput,
+} from './integrations/express.js';

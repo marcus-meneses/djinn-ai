@@ -1,0 +1,74 @@
+{
+  "name": "@djinn-ai/otel",
+  "version": "2.1.0",
+  "description": "OpenTelemetry tracing bridge for @djinn-ai/* EventStream runtimes",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/marcus-meneses/djinn-ai.git",
+    "directory": "djinn-otel"
+  },
+  "homepage": "https://github.com/marcus-meneses/djinn-ai#readme",
+  "bugs": {
+    "url": "https://github.com/marcus-meneses/djinn-ai/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "djinn",
+    "opentelemetry",
+    "otel",
+    "tracing",
+    "observability",
+    "typescript"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean --target node20",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "pack:check": "npm run build && node tests/pack.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@djinn-ai/core": "^2.1.0"
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": "^1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@opentelemetry/api": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.0.0"
+  }
+}

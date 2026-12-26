@@ -8,13 +8,16 @@
     "djinn-agent",
     "djinn-mcp",
     "djinn-adapters",
-    "djinn-skills"
+    "djinn-skills",
+    "djinn-otel",
+    "djinn-client",
+    "djinn-evals"
   ],
   "scripts": {
-    "build": "npm run build -w @djinn-ai/core && npm run build -w @djinn-ai/models && npm run build -w @djinn-ai/flows && npm run build -w @djinn-ai/agent && npm run build -w @djinn-ai/mcp && npm run build -w @djinn-ai/adapters && npm run build -w @djinn-ai/skills",
-    "check": "npm run check -w @djinn-ai/core && npm run check -w @djinn-ai/models && npm run check -w @djinn-ai/flows && npm run check -w @djinn-ai/agent && npm run check -w @djinn-ai/mcp && npm run check -w @djinn-ai/adapters && npm run check -w @djinn-ai/skills",
-    "test": "npm run test -w @djinn-ai/core && npm run test -w @djinn-ai/models && npm run test -w @djinn-ai/flows && npm run test -w @djinn-ai/agent && npm run test -w @djinn-ai/mcp && npm run test -w @djinn-ai/adapters && npm run test -w @djinn-ai/skills",
-    "pack:check": "npm run pack:check -w @djinn-ai/core && npm run pack:check -w @djinn-ai/models && npm run pack:check -w @djinn-ai/flows && npm run pack:check -w @djinn-ai/agent && npm run pack:check -w @djinn-ai/mcp && npm run pack:check -w @djinn-ai/adapters && npm run pack:check -w @djinn-ai/skills"
+    "build": "npm run build -w @djinn-ai/core && npm run build -w @djinn-ai/models && npm run build -w @djinn-ai/flows && npm run build -w @djinn-ai/agent && npm run build -w @djinn-ai/mcp && npm run build -w @djinn-ai/adapters && npm run build -w @djinn-ai/skills && npm run build -w @djinn-ai/otel && npm run build -w @djinn-ai/client && npm run build -w @djinn-ai/evals",
+    "check": "npm run check -w @djinn-ai/core && npm run check -w @djinn-ai/models && npm run check -w @djinn-ai/flows && npm run check -w @djinn-ai/agent && npm run check -w @djinn-ai/mcp && npm run check -w @djinn-ai/adapters && npm run check -w @djinn-ai/skills && npm run check -w @djinn-ai/otel && npm run check -w @djinn-ai/client && npm run check -w @djinn-ai/evals",
+    "test": "npm run test -w @djinn-ai/core && npm run test -w @djinn-ai/models && npm run test -w @djinn-ai/flows && npm run test -w @djinn-ai/agent && npm run test -w @djinn-ai/mcp && npm run test -w @djinn-ai/adapters && npm run test -w @djinn-ai/skills && npm run test -w @djinn-ai/otel && npm run test -w @djinn-ai/client && npm run test -w @djinn-ai/evals",
+    "pack:check": "npm run pack:check -w @djinn-ai/core && npm run pack:check -w @djinn-ai/models && npm run pack:check -w @djinn-ai/flows && npm run pack:check -w @djinn-ai/agent && npm run pack:check -w @djinn-ai/mcp && npm run pack:check -w @djinn-ai/adapters && npm run pack:check -w @djinn-ai/skills && npm run pack:check -w @djinn-ai/otel && npm run pack:check -w @djinn-ai/client && npm run pack:check -w @djinn-ai/evals"
   },
   "devDependencies": {
     "@types/node": "^26.6.11"
