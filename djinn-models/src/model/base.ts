@@ -7,6 +7,8 @@ import {
   getMaxOutputTokens,
   getSignal,
   InteractionDeadline,
+  isContentPartArray,
+  sanitizeMediaValue,
   validatePositiveInt,
   type InteractionProblem,
   type Json,
@@ -227,15 +229,15 @@ export abstract class LlmModel {
     return this.endpoint;
   }
   protected abstract applyAuthHeader(headers: Headers, apiKey: string): void;
-  protected abstract buildTextRequest(system: string, user: string, maxTokens?: number, temperature?: number): Record<string, Json>;
-  protected abstract buildStreamTextRequest(system: string, user: string, maxTokens?: number): Record<string, Json>;
+  protected abstract buildTextRequest(system: string, user: Json, maxTokens?: number, temperature?: number): Record<string, Json>;
+  protected abstract buildStreamTextRequest(system: string, user: Json, maxTokens?: number): Record<string, Json>;
   protected abstract decodeTextResponse(body: unknown): { content: string; truncated: boolean };
   protected abstract decodeStreamChunk(body: unknown): string;
   protected abstract buildSelectionRequest(system: string, user: string, tools: readonly { name: string; description: string }[]): Record<string, Json>;
   protected abstract decodeToolCall(body: unknown): { name: string; args: unknown };
   protected abstract buildActRequest(
     system: string,
-    user: string,
+    user: Json,
     tools: readonly ToolDescription[],
     requireTool: boolean,
     messages?: readonly ActMessage[],
@@ -244,7 +246,7 @@ export abstract class LlmModel {
   ): Record<string, Json>;
   protected abstract buildStreamActRequest(
     system: string,
-    user: string,
+    user: Json,
     tools: readonly ToolDescription[],
     requireTool: boolean,
     messages?: readonly ActMessage[],
@@ -353,7 +355,7 @@ export abstract class LlmModel {
           onDelta(chunk);
         });
         const { content, rawUsage } = await this.requestStream(
-          this.buildStreamTextRequest(instructions, JSON.stringify(input), this.effectiveMaxOutputTokens),
+          this.buildStreamTextRequest(instructions, isContentPartArray(input) ? input : JSON.stringify(input), this.effectiveMaxOutputTokens),
           started,
           chunk => filter.push(chunk),
         );
@@ -453,7 +455,11 @@ export abstract class LlmModel {
     if (options.onDelta !== undefined && typeof options.onDelta !== 'function') {
       throw new DjinnError('INVALID_MODEL_REQUEST', 'onDelta callback must be a function', 400);
     }
-    const userPayload = typeof options.input === 'string' ? options.input : JSON.stringify(options.input);
+    const userPayload: Json = isContentPartArray(options.input)
+      ? options.input
+      : typeof options.input === 'string'
+        ? options.input
+        : JSON.stringify(options.input);
     const useStream = !requireTool && (options.onDelta !== undefined || this.stream.hasTextListener);
     const emitDelta = (text: string): void => {
       if (options.onDelta) safeDelta(options.onDelta, text);
@@ -569,7 +575,8 @@ export abstract class LlmModel {
     if (typeof instructions !== 'string' || !instructions.trim()) throw new DjinnError('INVALID_MODEL_REQUEST', 'Model instructions must be nonempty', 400);
     return this.perform('completion', this.timeout, async started => {
       const system = schema === undefined ? instructions : `${instructions}\nReturn only JSON matching this schema: ${schema}`;
-      const body = await this.requestJSON(this.buildTextRequest(system, JSON.stringify(input), this.effectiveMaxOutputTokens), started);
+      const userPayload: Json = isContentPartArray(input) ? input : JSON.stringify(input);
+      const body = await this.requestJSON(this.buildTextRequest(system, userPayload, this.effectiveMaxOutputTokens), started);
       const usage = this.recordUsage(operation, this.extractUsage(body), started);
       const decoded = this.decodeTextResponse(body);
       const content = stripThinking(decoded.content);
@@ -624,7 +631,7 @@ export abstract class LlmModel {
   private async requestIntent(context: FlowSelectionContext, started: number): Promise<string> {
     const previousReply = context.previousReply ?? (context.conversation?.filter(message => message.role === 'assistant').at(-1)?.content.slice(0, 256) ?? null);
     const userPayload = JSON.stringify({
-      input: context.input,
+      input: sanitizeMediaValue(context.input),
       expected: context.stepInstructions,
       previousReply,
     });
@@ -666,7 +673,7 @@ export abstract class LlmModel {
       activeFlow: context.activeFlow,
       stepInstructions: context.stepInstructions,
       previousReply,
-      input: context.input,
+      input: sanitizeMediaValue(context.input),
       intent,
     });
     const body = await this.requestJSON(this.buildSelectionRequest(instructions, userPayload, tools), started);

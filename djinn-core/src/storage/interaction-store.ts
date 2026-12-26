@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { DjinnError } from '../core/errors.js';
+import { sanitizeMediaValue } from '../core/content.js';
 import type { Json } from '../core/types.js';
 import { assertJson } from '../core/validation.js';
 import { StoreAdapter } from './adapter.js';
@@ -159,7 +160,7 @@ export class InteractionStore {
       return {
         id: randomUUID(),
         role: item.role,
-        content: structuredClone(item.content),
+        content: sanitizeMediaValue(structuredClone(item.content)),
         timestamp: now,
         ...(item.flow !== undefined ? { flow: item.flow } : {}),
         ...(item.status !== undefined ? { status: item.status } : {}),

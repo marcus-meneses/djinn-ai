@@ -1,6 +1,6 @@
 {
   "name": "@djinn-ai/models",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Provider-neutral LLM and Decision models, Toolbox, CodeTool, LocalTool, Dispatcher, and memoryTools built on @djinn-ai/core",
   "license": "MIT",
   "repository": {
@@ -56,7 +56,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@djinn-ai/core": "^2.0.0",
+    "@djinn-ai/core": "^2.1.0",
     "ajv": "^8.20.0"
   },
   "devDependencies": {

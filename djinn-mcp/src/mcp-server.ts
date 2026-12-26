@@ -833,12 +833,36 @@ export class McpServer {
           callOptions,
         );
         if (result.ok) {
-          const text = typeof result.value === 'string'
-            ? result.value
-            : JSON.stringify(result.value);
+          const val = result.value;
+          const isMcpContentArray =
+            isPlainObject(val) &&
+            Array.isArray(val.content) &&
+            val.content.length > 0 &&
+            val.content.every(
+              block =>
+                isPlainObject(block) &&
+                ((block.type === 'text' && typeof block.text === 'string') ||
+                  (block.type === 'image' && typeof block.data === 'string' && typeof block.mimeType === 'string')),
+            );
+          if (isMcpContentArray) {
+            const payload: Record<string, Json> = {
+              content: (val as Record<string, Json>).content as Json,
+              ...('structuredContent' in val && isPlainObject(val.structuredContent)
+                ? { structuredContent: val.structuredContent as Json }
+                : {}),
+            };
+            return {
+              status: 200,
+              headers: jsonHeaders(sessionHeader),
+              body: rpcResult(id, payload),
+            };
+          }
+          const text = typeof val === 'string'
+            ? val
+            : JSON.stringify(val);
           const payload: Record<string, Json> = {
             content: [{ type: 'text', text }],
-            ...(isPlainObject(result.value) ? { structuredContent: result.value } : {}),
+            ...(isPlainObject(val) ? { structuredContent: val } : {}),
           };
           return {
             status: 200,

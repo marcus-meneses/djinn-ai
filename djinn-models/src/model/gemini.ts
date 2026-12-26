@@ -1,7 +1,20 @@
-import type { Json, ModelUsage } from '@djinn-ai/core';
+import { extractImageParts, isContentPartArray, type ContentPart, type Json, type ModelUsage } from '@djinn-ai/core';
 import type { ActMessage, LlmModelOptions } from '../types.js';
 import type { ToolDescription } from '../tools/types.js';
 import { LlmModel, ModelError, type RawDecodedActResponse, type RawDecodedToolCall } from './base.js';
+
+function toGeminiParts(value: Json): Json[] {
+  if (isContentPartArray(value)) {
+    return value.map((part: ContentPart): Json => {
+      if (part.type === 'text') return { text: part.text };
+      if (part.type === 'image' || part.type === 'file') {
+        return { inlineData: { mimeType: part.mimeType, data: part.data } };
+      }
+      return { fileData: { fileUri: part.url, mimeType: 'image/*' } };
+    });
+  }
+  return [{ text: typeof value === 'string' ? value : JSON.stringify(value) }];
+}
 
 const GEMINI_REFUSAL_REASONS = new Set(['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY']);
 
@@ -42,18 +55,18 @@ export class GeminiModel extends LlmModel {
     headers.set('x-goog-api-key', apiKey);
   }
 
-  protected buildTextRequest(system: string, user: string, maxTokens?: number, temperature?: number): Record<string, Json> {
+  protected buildTextRequest(system: string, user: Json, maxTokens?: number, temperature?: number): Record<string, Json> {
     const generationConfig: Record<string, Json> = {};
     if (maxTokens !== undefined) generationConfig.maxOutputTokens = maxTokens;
     if (temperature !== undefined) generationConfig.temperature = temperature;
     return {
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: user }] }],
+      contents: [{ role: 'user', parts: toGeminiParts(user) }],
       ...(Object.keys(generationConfig).length === 0 ? {} : { generationConfig }),
     };
   }
 
-  protected buildStreamTextRequest(system: string, user: string, maxTokens?: number): Record<string, Json> {
+  protected buildStreamTextRequest(system: string, user: Json, maxTokens?: number): Record<string, Json> {
     return this.buildTextRequest(system, user, maxTokens);
   }
 
@@ -149,7 +162,7 @@ export class GeminiModel extends LlmModel {
 
   protected buildActRequest(
     system: string,
-    user: string,
+    user: Json,
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
@@ -162,7 +175,7 @@ export class GeminiModel extends LlmModel {
         if (entry.role === 'user') {
           contents.push({
             role: 'user',
-            parts: [{ text: typeof entry.content === 'string' ? entry.content : JSON.stringify(entry.content) }],
+            parts: toGeminiParts(entry.content),
           });
         } else if (entry.role === 'assistant') {
           contents.push({
@@ -173,10 +186,12 @@ export class GeminiModel extends LlmModel {
           const callParts: Json[] = [];
           const responseParts: Json[] = [];
           for (const item of entry.calls) {
+            const { images, sanitized } = extractImageParts(item.result);
+            const payload = images.length > 0 ? sanitized : item.result;
             const responseObj: Record<string, Json> =
-              item.result && typeof item.result === 'object' && !Array.isArray(item.result)
-                ? (item.result as Record<string, Json>)
-                : { result: item.result };
+              payload && typeof payload === 'object' && !Array.isArray(payload)
+                ? (payload as Record<string, Json>)
+                : { result: payload };
             callParts.push({
               functionCall: { name: item.tool, args: item.args },
               ...(item.thoughtSignature ? { thoughtSignature: item.thoughtSignature } : {}),
@@ -184,14 +199,19 @@ export class GeminiModel extends LlmModel {
             responseParts.push({
               functionResponse: { name: item.tool, response: responseObj },
             });
+            for (const img of images) {
+              responseParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
+            }
           }
           contents.push({ role: 'model', parts: callParts });
           contents.push({ role: 'user', parts: responseParts });
         } else {
+          const { images, sanitized } = extractImageParts(entry.result);
+          const payload = images.length > 0 ? sanitized : entry.result;
           const responseObj: Record<string, Json> =
-            entry.result && typeof entry.result === 'object' && !Array.isArray(entry.result)
-              ? (entry.result as Record<string, Json>)
-              : { result: entry.result };
+            payload && typeof payload === 'object' && !Array.isArray(payload)
+              ? (payload as Record<string, Json>)
+              : { result: payload };
           contents.push({
             role: 'model',
             parts: [{
@@ -201,12 +221,15 @@ export class GeminiModel extends LlmModel {
           });
           contents.push({
             role: 'user',
-            parts: [{ functionResponse: { name: entry.tool, response: responseObj } }],
+            parts: [
+              { functionResponse: { name: entry.tool, response: responseObj } },
+              ...images.map(img => ({ inlineData: { mimeType: img.mimeType, data: img.data } })),
+            ],
           });
         }
       }
     } else {
-      contents.push({ role: 'user', parts: [{ text: user }] });
+      contents.push({ role: 'user', parts: toGeminiParts(user) });
     }
     return {
       systemInstruction: { parts: [{ text: system }] },
@@ -228,7 +251,7 @@ export class GeminiModel extends LlmModel {
 
   protected buildStreamActRequest(
     system: string,
-    user: string,
+    user: Json,
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],

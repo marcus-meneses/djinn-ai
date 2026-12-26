@@ -1,6 +1,6 @@
 {
   "name": "@djinn-ai/skills",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Dev-time CLI that compiles any Djinn Toolbox into a progressive-disclosure SKILL.md + single-file Node CLI",
   "license": "MIT",
   "repository": {
@@ -58,7 +58,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@djinn-ai/models": "^2.0.0",
+    "@djinn-ai/models": "^2.1.0",
     "esbuild": "^0.27.0"
   },
   "devDependencies": {

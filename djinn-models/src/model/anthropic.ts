@@ -1,7 +1,36 @@
-import { DjinnError, type Json, type ModelUsage } from '@djinn-ai/core';
+import { DjinnError, extractImageParts, isContentPartArray, type ContentPart, type Json, type ModelUsage } from '@djinn-ai/core';
 import type { ActMessage, AnthropicModelOptions } from '../types.js';
 import type { ToolDescription } from '../tools/types.js';
 import { LlmModel, ModelError, type RawDecodedActResponse, type RawDecodedToolCall } from './base.js';
+
+function toAnthropicBlocks(value: Json): Json[] {
+  if (isContentPartArray(value)) {
+    return value.map((part: ContentPart): Json => {
+      if (part.type === 'text') return { type: 'text', text: part.text };
+      if (part.type === 'image') {
+        return { type: 'image', source: { type: 'base64', media_type: part.mimeType, data: part.data } };
+      }
+      if (part.type === 'image_url') {
+        return { type: 'image', source: { type: 'url', url: part.url } };
+      }
+      return { type: 'document', source: { type: 'base64', media_type: part.mimeType, data: part.data } };
+    });
+  }
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return [{ type: 'text', text }];
+}
+
+function toAnthropicToolResultContent(result: Json): Json {
+  const { images, sanitized } = extractImageParts(result);
+  if (images.length === 0) return JSON.stringify(result);
+  return [
+    { type: 'text', text: JSON.stringify(sanitized) },
+    ...images.map(img => ({
+      type: 'image',
+      source: { type: 'base64', media_type: img.mimeType, data: img.data },
+    })),
+  ];
+}
 
 const DEFAULT_ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_MAX_TOKENS = 4096;
@@ -47,17 +76,17 @@ export class AnthropicModel extends LlmModel {
     headers.set('x-api-key', apiKey);
   }
 
-  protected buildTextRequest(system: string, user: string, maxTokens?: number, temperature?: number): Record<string, Json> {
+  protected buildTextRequest(system: string, user: Json, maxTokens?: number, temperature?: number): Record<string, Json> {
     return {
       model: this.model,
       max_tokens: maxTokens ?? DEFAULT_MAX_TOKENS,
       system,
-      messages: [{ role: 'user', content: user }],
+      messages: [{ role: 'user', content: isContentPartArray(user) ? toAnthropicBlocks(user) : (typeof user === 'string' ? user : JSON.stringify(user)) }],
       ...(temperature === undefined ? {} : { temperature }),
     };
   }
 
-  protected buildStreamTextRequest(system: string, user: string, maxTokens?: number): Record<string, Json> {
+  protected buildStreamTextRequest(system: string, user: Json, maxTokens?: number): Record<string, Json> {
     return {
       ...this.buildTextRequest(system, user, maxTokens),
       stream: true,
@@ -175,7 +204,7 @@ export class AnthropicModel extends LlmModel {
 
   protected buildActRequest(
     system: string,
-    user: string,
+    user: Json,
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
@@ -187,8 +216,7 @@ export class AnthropicModel extends LlmModel {
       let callSeq = 0;
       for (const entry of actMessages) {
         if (entry.role === 'user') {
-          const text = typeof entry.content === 'string' ? entry.content : JSON.stringify(entry.content);
-          pushAnthropicMessage(messages, 'user', [{ type: 'text', text }]);
+          pushAnthropicMessage(messages, 'user', toAnthropicBlocks(entry.content));
         } else if (entry.role === 'assistant') {
           pushAnthropicMessage(messages, 'assistant', [{ type: 'text', text: entry.content }]);
         } else if (entry.role === 'tool_batch') {
@@ -206,7 +234,7 @@ export class AnthropicModel extends LlmModel {
             resultBlocks.push({
               type: 'tool_result',
               tool_use_id: callId,
-              content: JSON.stringify(item.result),
+              content: toAnthropicToolResultContent(item.result),
             });
           }
           pushAnthropicMessage(messages, 'assistant', useBlocks);
@@ -223,12 +251,12 @@ export class AnthropicModel extends LlmModel {
           pushAnthropicMessage(messages, 'user', [{
             type: 'tool_result',
             tool_use_id: callId,
-            content: JSON.stringify(entry.result),
+            content: toAnthropicToolResultContent(entry.result),
           }]);
         }
       }
     } else {
-      messages.push({ role: 'user', content: [{ type: 'text', text: user }] });
+      messages.push({ role: 'user', content: toAnthropicBlocks(user) });
     }
     const toolDefs: Record<string, Json>[] = tools.map(({ name, description, inputSchema }) => ({
       name,
@@ -262,7 +290,7 @@ export class AnthropicModel extends LlmModel {
 
   protected buildStreamActRequest(
     system: string,
-    user: string,
+    user: Json,
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],

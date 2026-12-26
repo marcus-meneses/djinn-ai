@@ -29,9 +29,12 @@ export type StreamEvent =
       latencyMs: number;
     }
   | { type: 'agent.turn.start'; turn: number }
-  | { type: 'agent.tool.start'; turn: number; tool: string; args: Record<string, Json> }
-  | { type: 'agent.tool.end'; turn: number; tool: string; ok: boolean; durationMs: number }
+  | { type: 'agent.tool.start'; turn: number; tool: string; args: Record<string, Json>; callId?: string }
+  | { type: 'agent.tool.end'; turn: number; tool: string; ok: boolean; durationMs: number; callId?: string }
   | { type: 'agent.turn.end'; turn: number }
+  | { type: 'agent.handoff'; from: string; to: string; handoffs: number; sessionId?: string }
+  | { type: 'agent.sortie.start'; sortieId: string; from: string; agent: string; detached: boolean }
+  | { type: 'agent.sortie.end'; sortieId: string; from: string; agent: string; detached: boolean; ok: boolean; durationMs: number }
   | {
       type: 'agent.context.compacted';
       sessionId?: string;

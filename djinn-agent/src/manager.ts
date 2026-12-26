@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   assertJson,
+  createAgentMiddleware,
   Diagnostics,
   DjinnError,
   EventStream,
@@ -12,9 +13,11 @@ import {
   validateLocals,
   validatePositiveInt,
   validateTimeoutMs,
+  type DjinnMiddleware,
   type InteractionProblem,
   type Json,
   type LoggerInput,
+  type MiddlewareOptions,
   type ModelUsage,
   type StreamEventByType,
   type StreamEventType,
@@ -325,6 +328,11 @@ export class AgentManager {
     await Promise.allSettled([...this.agents.values()].map(a => a.drain()));
   }
 
+  /** Express/HTTP middleware supporting both JSON and `Accept: text/event-stream` SSE streaming. */
+  middleware(options?: MiddlewareOptions): DjinnMiddleware {
+    return createAgentMiddleware(req => this.run(req), options);
+  }
+
   on<K extends StreamEventType>(type: K, handler: (event: StreamEventByType<K>) => void): () => void;
   on(type: '*', handler: StreamHandler): () => void;
   on(type: StreamEventType | '*', handler: (event: never) => void): () => void {
@@ -384,6 +392,10 @@ export class AgentManager {
         }
 
         if (!wait) {
+          const sortieId = randomUUID();
+          const from = agent.id ?? 'unknown';
+          const started = Date.now();
+          this.stream.emit({ type: 'agent.sortie.start', sortieId, from, agent: targetId, detached: true });
           const callerLocals = { ...getLocals() };
           const detached = runWithScope(
             {
@@ -394,10 +406,22 @@ export class AgentManager {
               inheritLocals: false,
             },
             async () => {
+              let ok = false;
               try {
-                await worker.run({ input: task });
+                const res = await worker.run({ input: task });
+                ok = res.ok && res.status === 'completed';
               } catch {
                 this.logs.emit('error', 'agent.sortie.failed', { agent: targetId, detached: true });
+              } finally {
+                this.stream.emit({
+                  type: 'agent.sortie.end',
+                  sortieId,
+                  from,
+                  agent: targetId,
+                  detached: true,
+                  ok,
+                  durationMs: Date.now() - started,
+                });
               }
             },
           );
@@ -405,12 +429,26 @@ export class AgentManager {
           detached.finally(() => {
             this.detachedSorties.delete(detached);
           });
-          this.logs.emit('info', 'agent.sortie.dispatched', { from: agent.id ?? 'unknown', agent: targetId, detached: true });
+          this.logs.emit('info', 'agent.sortie.dispatched', { from, agent: targetId, detached: true });
           return { agent: targetId, status: 'dispatched' };
         }
 
+        const sortieId = randomUUID();
+        const from = agent.id ?? 'unknown';
+        const started = Date.now();
+        this.stream.emit({ type: 'agent.sortie.start', sortieId, from, agent: targetId, detached: false });
         try {
           const workerRes = await worker.run({ input: task });
+          const ok = workerRes.ok && workerRes.status === 'completed';
+          this.stream.emit({
+            type: 'agent.sortie.end',
+            sortieId,
+            from,
+            agent: targetId,
+            detached: false,
+            ok,
+            durationMs: Date.now() - started,
+          });
           if (workerRes.ok && workerRes.status === 'completed') {
             return { agent: targetId, status: 'completed', output: workerRes.value.content };
           }
@@ -427,6 +465,15 @@ export class AgentManager {
             error: { code: workerRes.problem.code, message: workerRes.problem.message },
           };
         } catch (error) {
+          this.stream.emit({
+            type: 'agent.sortie.end',
+            sortieId,
+            from,
+            agent: targetId,
+            detached: false,
+            ok: false,
+            durationMs: Date.now() - started,
+          });
           return {
             agent: targetId,
             status: 'failed',
@@ -618,6 +665,7 @@ export class AgentManager {
                     updatedAt: new Date().toISOString(),
                   });
                   this.logs.emit('info', 'agent.handoff', { from: fromAgent, to: target, handoffs });
+                  this.stream.emit({ type: 'agent.handoff', from: fromAgent, to: target, handoffs, sessionId });
                   pendingHandoffCue = HANDOFF_CONTINUATION_CUE;
                   continue;
                 }

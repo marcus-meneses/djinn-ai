@@ -1,7 +1,25 @@
-import type { Json, ModelUsage } from '@djinn-ai/core';
+import { extractImageParts, isContentPartArray, type ContentPart, type Json, type ModelUsage } from '@djinn-ai/core';
 import type { ActMessage, LlmModelOptions } from '../types.js';
 import type { ToolDescription } from '../tools/types.js';
 import { LlmModel, ModelError, type RawDecodedActResponse, type RawDecodedToolCall } from './base.js';
+
+function toOpenAIContent(value: Json): Json {
+  if (isContentPartArray(value)) {
+    return value.map((part: ContentPart): Json => {
+      if (part.type === 'text') return { type: 'text', text: part.text };
+      if (part.type === 'image') return { type: 'image_url', image_url: { url: `data:${part.mimeType};base64,${part.data}` } };
+      if (part.type === 'image_url') return { type: 'image_url', image_url: { url: part.url } };
+      return {
+        type: 'file',
+        file: {
+          filename: part.name ?? 'document',
+          file_data: `data:${part.mimeType};base64,${part.data}`,
+        },
+      };
+    });
+  }
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
 
 export class OpenAIModel extends LlmModel {
   readonly providerName = 'openai';
@@ -22,19 +40,19 @@ export class OpenAIModel extends LlmModel {
     headers.set('Authorization', `Bearer ${apiKey}`);
   }
 
-  protected buildTextRequest(system: string, user: string, maxTokens?: number, temperature?: number): Record<string, Json> {
+  protected buildTextRequest(system: string, user: Json, maxTokens?: number, temperature?: number): Record<string, Json> {
     return {
       model: this.model,
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: user },
+        { role: 'user', content: toOpenAIContent(user) },
       ],
       ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
       ...(temperature === undefined ? {} : { temperature }),
     };
   }
 
-  protected buildStreamTextRequest(system: string, user: string, maxTokens?: number): Record<string, Json> {
+  protected buildStreamTextRequest(system: string, user: Json, maxTokens?: number): Record<string, Json> {
     return {
       ...this.buildTextRequest(system, user, maxTokens),
       stream: true,
@@ -125,7 +143,7 @@ export class OpenAIModel extends LlmModel {
 
   protected buildActRequest(
     system: string,
-    user: string,
+    user: Json,
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],
@@ -139,13 +157,14 @@ export class OpenAIModel extends LlmModel {
         if (entry.role === 'user') {
           messages.push({
             role: 'user',
-            content: typeof entry.content === 'string' ? entry.content : JSON.stringify(entry.content),
+            content: toOpenAIContent(entry.content),
           });
         } else if (entry.role === 'assistant') {
           messages.push({ role: 'assistant', content: entry.content });
         } else if (entry.role === 'tool_batch') {
           const toolCalls: Json[] = [];
           const toolMessages: Json[] = [];
+          const followUpImages: Json[] = [];
           for (const item of entry.calls) {
             callSeq += 1;
             const callId = item.callId ?? `call_${callSeq}`;
@@ -157,11 +176,15 @@ export class OpenAIModel extends LlmModel {
                 arguments: JSON.stringify(item.args),
               },
             });
+            const { images, sanitized } = extractImageParts(item.result);
             toolMessages.push({
               role: 'tool',
               tool_call_id: callId,
-              content: JSON.stringify(item.result),
+              content: JSON.stringify(images.length > 0 ? sanitized : item.result),
             });
+            for (const img of images) {
+              followUpImages.push({ type: 'image_url', image_url: { url: `data:${img.mimeType};base64,${img.data}` } });
+            }
           }
           messages.push({
             role: 'assistant',
@@ -169,9 +192,16 @@ export class OpenAIModel extends LlmModel {
             tool_calls: toolCalls,
           });
           messages.push(...toolMessages);
+          if (followUpImages.length > 0) {
+            messages.push({
+              role: 'user',
+              content: [{ type: 'text', text: 'Images returned by tool call:' }, ...followUpImages],
+            });
+          }
         } else {
           callSeq += 1;
           const callId = entry.callId ?? `call_${callSeq}`;
+          const { images, sanitized } = extractImageParts(entry.result);
           messages.push({
             role: 'assistant',
             content: null,
@@ -187,12 +217,21 @@ export class OpenAIModel extends LlmModel {
           messages.push({
             role: 'tool',
             tool_call_id: callId,
-            content: JSON.stringify(entry.result),
+            content: JSON.stringify(images.length > 0 ? sanitized : entry.result),
           });
+          if (images.length > 0) {
+            messages.push({
+              role: 'user',
+              content: [
+                { type: 'text', text: `Image(s) returned by tool "${entry.tool}":` },
+                ...images.map(img => ({ type: 'image_url', image_url: { url: `data:${img.mimeType};base64,${img.data}` } })),
+              ],
+            });
+          }
         }
       }
     } else {
-      messages.push({ role: 'user', content: user });
+      messages.push({ role: 'user', content: toOpenAIContent(user) });
     }
     return {
       model: this.model,
@@ -214,7 +253,7 @@ export class OpenAIModel extends LlmModel {
 
   protected buildStreamActRequest(
     system: string,
-    user: string,
+    user: Json,
     tools: readonly ToolDescription[],
     requireTool: boolean,
     actMessages?: readonly ActMessage[],

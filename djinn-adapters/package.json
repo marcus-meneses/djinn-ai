@@ -1,6 +1,6 @@
 {
   "name": "@djinn-ai/adapters",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Swappable StoreAdapter implementations (file, redis, memoir, postgres, mysql) for @djinn-ai/core",
   "license": "MIT",
   "repository": {
@@ -90,11 +90,12 @@
     "build": "tsup src/file.ts src/redis.ts src/memoir.ts src/postgres.ts src/mysql.ts --format esm,cjs --dts --clean --target node20",
     "check": "tsc --noEmit",
     "test": "npm run build && node --test tests/*.test.mjs",
+    "test:live": "npm run build && node --test tests/live.integration.mjs",
     "pack:check": "npm run build && node tests/pack.mjs",
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@djinn-ai/core": "^2.0.0"
+    "@djinn-ai/core": "^2.1.0"
   },
   "peerDependencies": {
     "@djinn-ai/mcp": "^2.0.0",
@@ -102,12 +103,20 @@
     "mysql2": "^3.0.0"
   },
   "peerDependenciesMeta": {
-    "@djinn-ai/mcp": { "optional": true },
-    "pg": { "optional": true },
-    "mysql2": { "optional": true }
+    "@djinn-ai/mcp": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    },
+    "mysql2": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "mysql2": "^3.0.0",
+    "pg": "^8.0.0",
     "tsup": "^8.0.0",
     "typescript": "^5.0.0"
   }
